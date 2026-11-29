@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #070b12;
+  --color-surface: #0e1522;
+  --color-surface-elevated: #141e30;
+  --color-surface-hover: #1b2840;
+  --color-border-subtle: #1e293b;
+  --color-border-strong: #334155;
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #94a3b8;
+  --color-text-muted: #64748b;
+  --color-gold: #f59e0b;
+  --color-gold-dim: #78350f;
+  --color-radiant: #10b981;
+  --color-radiant-dim: #064e3b;
+  --color-dire: #ef4444;
+  --color-dire-dim: #7f1d1d;
+  --color-sky: #38bdf8;
+  --color-sky-dim: #0c4a6e;
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: var(--color-canvas);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes last-pick-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(245, 158, 11, 0.7),
+      0 0 22px rgba(245, 158, 11, 0.32);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(245, 158, 11, 1),
+      0 0 32px rgba(245, 158, 11, 0.55);
+  }
+}
+
+.animate-last-pick {
+  animation: last-pick-glow 1.4s ease-in-out infinite;
+}
+
+/* Scrollbar discreta para tabelas e grade horizontal */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #0b111c;
+}

@@ -7,7 +7,7 @@ description: Regras de negócio do sistema de campeonatos locais de Dota 2, gest
 
 ## 1. Entidades Principais
 - **Campeonato (`Tournament`):** Possui nome, status (`DRAFT_PENDING`, `DRAFT_ACTIVE`, `GROUP_STAGE`, `PLAYOFFS`, `FINISHED`), estrutura (`ROUND_ROBIN_TO_ASYMMETRIC_DOUBLE_ELIM`), configurações do draft (tempo por escolha em segundos) e formato padrão das séries (`groupBestOf = 1`, `playoffBestOf = 3`, `grandFinalBestOf = 3`).
-- **Jogador (`Player`):** Nickname, MMR/Rank ou Tier estimado (**opcional**), posição preferencial (`Pos 1` a `Pos 5`) e status no campeonato (`AVAILABLE`, `DRAFTED`).
+- **Jogador (`Player`):** Nickname, MMR/Rank ou Tier estimado (**opcional**), posição preferencial lista de posições aptas (roles: array não-vazio com 1 a 5 opções entre Pos 1 e Pos 5, sem restrição máxima além das 5 posições do jogo) e status no campeonato (`AVAILABLE`, `DRAFTED`).
 - **Time (`Team`):** Nome, tag, capitão (ocupa o 1º slot e inicia com status `DRAFTED`), lista de jogadores (máx. 5 no total, contando o capitão) e pontuação na fase de grupos (`wins`, `losses`, `totalKills`, `seed`).
 - **Partida (`Match`):** Etapa (`GROUP_STAGE`, `UPPER_BRACKET`, `LOWER_BRACKET`, `GRAND_FINAL`), rodada, `bestOf`, `teamA`, `teamB`, placar, `killsTeamA`, `killsTeamB`, `isWalkover` e vencedor.
 
@@ -24,7 +24,7 @@ description: Regras de negócio do sistema de campeonatos locais de Dota 2, gest
 - Deve exibir destaque visual claro para:
   1. O **time que está escolhendo agora** + cronômetro regressivo sincronizado.
   2. A **última escolha realizada** (highlight temporário para quem está assistindo acompanhar o que acabou de cair).
-  3. Lista lateral/inferior de **jogadores ainda disponíveis (`AVAILABLE`)** com filtros por posição (`Pos 1`–`Pos 5`).
+  3. Lista lateral/inferior de **jogadores ainda disponíveis (`AVAILABLE`)** com filtros por posição (Pos 1–Pos 5 e opção Flex / Todas), exibindo todos os jogadores aptos na posição filtrada.
 
 ## 4. Regras de Fase de Grupos e Playoffs (Formato Híbrido)
 - **Fase 1 — Pontos Corridos (`SINGLE_ROUND_ROBIN`):**
