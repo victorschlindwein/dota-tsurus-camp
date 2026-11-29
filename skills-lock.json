@@ -1,6 +1,34 @@
 {
   "version": 2,
   "skills": {
+    "faster-chrome-devtools-skill": {
+      "source": "zeke/faster-chrome-devtools-skill",
+      "commit": "619e6f51339dbd415eb1c918511a08702718a8e4",
+      "sourceType": "github",
+      "skillPath": "skills/faster-chrome-devtools-skill/SKILL.md",
+      "computedHash": "2f85a4f066ef6bf3b3b3b62372257a69d3ff472cfb903de56b3d9525b695979f"
+    },
+    "modern-web-guidance": {
+      "source": "GoogleChrome/modern-web-guidance",
+      "commit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+      "sourceType": "github",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "computedHash": "1a97aea5d1c5abbf1b7b022ae7a2833a014627f741ba3cbd8cb6249a3ab359db"
+    },
+    "next-action-handler": {
+      "source": "mohamed-hossam1/nextjs-skills",
+      "commit": "80d20aaf2aabf8d26e18449b007980232ea9a178",
+      "sourceType": "github",
+      "skillPath": "skills/next-action-handler/SKILL.md",
+      "computedHash": "16a21620e9b0a889d04e2a2eda5e1344a847592f2818c6afab62c6dd471959c6"
+    },
+    "nextjs-app-architecture": {
+      "source": "aurorascharff/nextjs-app-architecture-skill",
+      "commit": "84842f3c66da70462f36753603db86a347dfb83c",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "74dc522abd065c6cddee2923f9148a1d6edf7d309f743b9c4d02b5a7cc50af4f"
+    },
     "vercel-react-best-practices": {
       "source": "vercel-labs/agent-skills",
       "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
