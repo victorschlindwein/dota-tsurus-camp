@@ -908,9 +908,9 @@ Checklist obrigatório de aceite (Definition of Done):
 
 ---
 
-## 9. Roadmap — Spec 02 (Portal Autenticado & Evolução Visual)
+## 9. Roadmap — Spec 02 (Portal Autenticado, UI & Deploy Vercel)
 
-A **Spec 01** prioriza operação rápida para campeonatos locais com autenticação simplificada por tokens (`TSURUS_ADMIN_KEY` para o Admin e `captainToken` por link único para capitães). Na **Spec 02**, o sistema evoluirá sobre a base de dados já preparada na tabela `players`:
+A **Spec 01** prioriza operação local rápida com autenticação por tokens (`TSURUS_ADMIN_KEY` e `captainToken`) e execução stateful em processo único. Na próxima fase (**Spec 02**), o sistema evoluirá em duas frentes principais:
 
-- **Portal Autenticado por Integrante:** substituição dos tokens rápidos (`TSURUS_ADMIN_KEY` e `captainToken`) por fluxo completo de login/senha individual utilizando as colunas `username`, `password_hash` e `role` (`'ADMIN' | 'CAPTAIN' | 'MEMBER'`) já existentes em `players`, mantendo `password_hash` estritamente restrito ao backend de autenticação.
-- **Evolução Visual do Sistema:** aprimoramento visual da Planilha Pública, Sala de Capitães, Chaveamento e Painel Administrativo acompanhando a experiência autenticada por integrante.
+- **Autenticação Individual por Integrante:** substituição dos tokens rápidos (`TSURUS_ADMIN_KEY` e `captainToken`) por login e senha individuais utilizando as colunas `username`, `password_hash` e `role` (`'ADMIN' | 'CAPTAIN' | 'MEMBER'`) já preparadas na tabela `players`, mantendo `password_hash` estritamente restrito ao servidor.
+- **Persistência/Tempo Real Serverless & Evolução de UI:** migração da camada atual da Spec 01 (SQLite local + `EventBus`/`DraftWatchdog` em processo) para **Neon Postgres + Upstash** visando suportar **deploy serverless na Vercel**, acompanhada da evolução de UI da Planilha Pública, Sala de Capitães, Chaveamento e Painel Administrativo.
