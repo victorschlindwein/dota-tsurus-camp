@@ -1,6 +1,3 @@
-export async function register(): Promise<void> {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { draftWatchdog } = await import("@/server/realtime/draft-watchdog");
-    await draftWatchdog.recoverActiveDrafts();
-  }
+export function register(): void {
+  // Stateless runtime: timers and pubsub are managed via Upstash QStash & Redis.
 }

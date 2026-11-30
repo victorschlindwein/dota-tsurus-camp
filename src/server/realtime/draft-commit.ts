@@ -32,8 +32,11 @@ export type CommitPickOutcome =
   | {
       executed: true;
       completed: boolean;
+      tournamentSlug: string;
       nextPickIndex: number;
       nextTurnEndsAt: number | null;
+      nextVersion: number;
+      previousQstashMessageId: string | null;
       event: TournamentLiveEvent;
       pick: DraftPickDTO;
       draftSession: DraftSessionDTO;
@@ -114,6 +117,9 @@ export async function executeAtomicDraftPick(
         error: "Sessão de draft não encontrada.",
       };
     }
+
+    const previousQstashMessageId = session.qstashScheduleMessageId ?? null;
+    const nextVersion = session.version + 1;
 
     if (input.source === "AUTO_TIMEOUT") {
       if (
@@ -214,6 +220,7 @@ export async function executeAtomicDraftPick(
             turnStartedAt: null,
             turnEndsAt: null,
             pausedRemainingMs: tournament.draftPickSeconds * 1000,
+            qstashScheduleMessageId: null,
             version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
@@ -317,6 +324,7 @@ export async function executeAtomicDraftPick(
           turnStartedAt: null,
           turnEndsAt: null,
           pausedRemainingMs: null,
+          qstashScheduleMessageId: null,
           version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
@@ -391,6 +399,7 @@ export async function executeAtomicDraftPick(
             turnStartedAt: now,
             turnEndsAt: nextTurnEndsAt,
             pausedRemainingMs: null,
+            qstashScheduleMessageId: null,
             version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
@@ -405,6 +414,7 @@ export async function executeAtomicDraftPick(
             turnStartedAt: null,
             turnEndsAt: null,
             pausedRemainingMs: tournament.draftPickSeconds * 1000,
+            qstashScheduleMessageId: null,
             version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
@@ -448,8 +458,11 @@ export async function executeAtomicDraftPick(
     return {
       executed: true,
       completed: isCompleted,
+      tournamentSlug: tournament.slug,
       nextPickIndex,
       nextTurnEndsAt,
+      nextVersion,
+      previousQstashMessageId,
       event,
       pick: pickDto,
       draftSession: updatedSession,

@@ -11,7 +11,7 @@ import {
   requireAdmin,
   verifyAdminKey,
 } from "@/server/auth/admin";
-import { tournamentEventBus } from "@/server/realtime/event-bus";
+import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
 import {
   getTournamentMatchesPublic,
   getTournamentPlayersPublic,
@@ -81,7 +81,7 @@ export type CreateTournamentResult =
   | { ok: true; tournamentId: string; slug: string }
   | {
       ok: false;
-      code: "UNAUTHORIZED" | "VALIDATION_ERROR" | "SLUG_TAKEN";
+      code: "UNAUTHORIZED" | "FORBIDDEN" | "VALIDATION_ERROR" | "SLUG_TAKEN";
       error: string;
     };
 
@@ -149,7 +149,12 @@ export type UpdateTournamentSettingsResult =
   | { ok: true }
   | {
       ok: false;
-      code: "UNAUTHORIZED" | "VALIDATION_ERROR" | "NOT_FOUND" | "INVALID_STATE";
+      code:
+        | "UNAUTHORIZED"
+        | "FORBIDDEN"
+        | "VALIDATION_ERROR"
+        | "NOT_FOUND"
+        | "INVALID_STATE";
       error: string;
     };
 
@@ -241,6 +246,7 @@ export type ResolveTiebreakResult =
       ok: false;
       code:
         | "UNAUTHORIZED"
+        | "FORBIDDEN"
         | "VALIDATION_ERROR"
         | "NOT_FOUND"
         | "INVALID_PHASE"
@@ -347,7 +353,7 @@ export async function adminResolveTiebreakAction(
   );
 
   if (txResult.ok && emittedEvent) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emittedEvent);
+    await publishTournamentEvent(parsed.data.tournamentId, emittedEvent);
     revalidatePath(`/t/${slug}/bracket`);
     revalidatePath(`/admin/t/${slug}`);
   }
@@ -361,6 +367,7 @@ export type AdvanceToPlayoffsResult =
       ok: false;
       code:
         | "UNAUTHORIZED"
+        | "FORBIDDEN"
         | "VALIDATION_ERROR"
         | "NOT_FOUND"
         | "INVALID_PHASE"
@@ -547,7 +554,7 @@ export async function advanceToPlayoffsAction(
   );
 
   if (txResult.ok && emittedEvent) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emittedEvent);
+    await publishTournamentEvent(parsed.data.tournamentId, emittedEvent);
     revalidatePath("/");
     revalidatePath("/admin");
     revalidatePath(`/t/${slug}`);
@@ -564,6 +571,7 @@ export type RevertToGroupStageResult =
       ok: false;
       code:
         | "UNAUTHORIZED"
+        | "FORBIDDEN"
         | "VALIDATION_ERROR"
         | "NOT_FOUND"
         | "INVALID_PHASE"
@@ -671,7 +679,7 @@ export async function adminRevertToGroupStageAction(
   );
 
   if (txResult.ok && emittedEvent) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emittedEvent);
+    await publishTournamentEvent(parsed.data.tournamentId, emittedEvent);
     revalidatePath("/");
     revalidatePath("/admin");
     revalidatePath(`/t/${slug}`);

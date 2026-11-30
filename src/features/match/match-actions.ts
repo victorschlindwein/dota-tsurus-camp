@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db, type DbExecutor } from "@/server/db/client";
 import { matches, tournaments } from "@/server/db/schema";
 import { requireAdmin } from "@/server/auth/admin";
-import { tournamentEventBus } from "@/server/realtime/event-bus";
+import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
 import {
   getTournamentMatchesPublic,
   getTournamentTeamsPublic,
@@ -165,7 +165,7 @@ export async function setMatchLiveAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateMatchPaths(slug);
   }
 
@@ -350,7 +350,7 @@ export async function recordMatchResultAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateMatchPaths(slug);
   }
 
@@ -546,7 +546,7 @@ export async function adminForceMatchWinnerAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateMatchPaths(slug);
   }
 
@@ -664,7 +664,7 @@ export async function adminRevertMatchAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateMatchPaths(slug);
   }
 

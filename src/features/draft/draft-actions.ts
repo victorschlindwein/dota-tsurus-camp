@@ -9,14 +9,16 @@ import {
   draftSessions,
   matches,
   players,
-  teams,
   tournaments,
 } from "@/server/db/schema";
 import { requireAdmin } from "@/server/auth/admin";
-import { verifyCaptainTokenHash } from "@/server/auth/captain";
+import { requireCaptainForTeam } from "@/server/auth/session";
 import { executeAtomicDraftPick } from "@/server/realtime/draft-commit";
-import { draftWatchdog } from "@/server/realtime/draft-watchdog";
-import { tournamentEventBus } from "@/server/realtime/event-bus";
+import {
+  applyDraftScheduleTransition,
+  cancelDraftTimeout,
+} from "@/server/realtime/qstash-scheduler";
+import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
 import {
   getTournamentDraftPicksPublic,
   getTournamentDraftSessionPublic,
@@ -72,6 +74,7 @@ export async function startDraftAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
   let scheduledTurnEndsAt: number | null = null;
+  let previousQstashMessageId: string | null = null;
 
   const txResult = await db.transaction(
     async (tx): Promise<DraftControlResult> => {
@@ -118,12 +121,17 @@ export async function startDraftAction(
       }
 
       const [existingSession] = await tx
-        .select({ id: draftSessions.id })
+        .select({
+          id: draftSessions.id,
+          qstashScheduleMessageId: draftSessions.qstashScheduleMessageId,
+        })
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, t.id))
         .limit(1);
 
       if (existingSession) {
+        previousQstashMessageId =
+          existingSession.qstashScheduleMessageId ?? null;
         await tx
           .delete(draftSessions)
           .where(eq(draftSessions.id, existingSession.id));
@@ -146,6 +154,7 @@ export async function startDraftAction(
         turnEndsAt,
         pausedRemainingMs: null,
         eventSeq: 0,
+        qstashScheduleMessageId: null,
         version: 1,
         updatedAt: now,
       });
@@ -176,8 +185,15 @@ export async function startDraftAction(
   );
 
   if (txResult.ok && emitted && scheduledTurnEndsAt !== null) {
-    draftWatchdog.schedule(parsed.data.tournamentId, 0, scheduledTurnEndsAt);
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
+    await applyDraftScheduleTransition({
+      tournamentId: parsed.data.tournamentId,
+      previousMessageId: previousQstashMessageId,
+      nextState: "ACTIVE",
+      expectedPickIndex: 0,
+      expectedVersion: 1,
+      turnEndsAt: scheduledTurnEndsAt,
+    });
     revalidateDraftAndTournamentPaths(slug);
   }
 
@@ -201,6 +217,7 @@ export async function pauseDraftAction(
 
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
+  let previousQstashMessageId: string | null = null;
 
   const txResult = await db.transaction(
     async (tx): Promise<DraftControlResult> => {
@@ -233,6 +250,7 @@ export async function pauseDraftAction(
         };
       }
 
+      previousQstashMessageId = session.qstashScheduleMessageId ?? null;
       const remainingMs = Math.max(1000, (session.turnEndsAt ?? now) - now);
       await tx
         .update(draftSessions)
@@ -241,6 +259,7 @@ export async function pauseDraftAction(
           turnStartedAt: null,
           turnEndsAt: null,
           pausedRemainingMs: remainingMs,
+          qstashScheduleMessageId: null,
           version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
@@ -267,8 +286,8 @@ export async function pauseDraftAction(
   );
 
   if (txResult.ok && emitted) {
-    draftWatchdog.cancel(parsed.data.tournamentId);
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await cancelDraftTimeout(previousQstashMessageId);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateDraftAndTournamentPaths(slug);
   }
 
@@ -294,6 +313,8 @@ export async function resumeDraftAction(
   let emitted: TournamentLiveEvent | null = null;
   let scheduledPickIndex = 0;
   let scheduledTurnEndsAt = 0;
+  let scheduledNextVersion = 1;
+  let previousQstashMessageId: string | null = null;
 
   const txResult = await db.transaction(
     async (tx): Promise<DraftControlResult> => {
@@ -326,6 +347,7 @@ export async function resumeDraftAction(
         };
       }
 
+      previousQstashMessageId = session.qstashScheduleMessageId ?? null;
       const remainingMs = Math.max(
         1000,
         session.pausedRemainingMs ?? t.draftPickSeconds * 1000,
@@ -333,6 +355,7 @@ export async function resumeDraftAction(
       const turnEndsAt = now + remainingMs;
       scheduledPickIndex = session.currentPickIndex;
       scheduledTurnEndsAt = turnEndsAt;
+      scheduledNextVersion = session.version + 1;
 
       await tx
         .update(draftSessions)
@@ -341,6 +364,7 @@ export async function resumeDraftAction(
           turnStartedAt: now,
           turnEndsAt,
           pausedRemainingMs: null,
+          qstashScheduleMessageId: null,
           version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
@@ -367,12 +391,15 @@ export async function resumeDraftAction(
   );
 
   if (txResult.ok && emitted) {
-    draftWatchdog.schedule(
-      parsed.data.tournamentId,
-      scheduledPickIndex,
-      scheduledTurnEndsAt,
-    );
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
+    await applyDraftScheduleTransition({
+      tournamentId: parsed.data.tournamentId,
+      previousMessageId: previousQstashMessageId,
+      nextState: "ACTIVE",
+      expectedPickIndex: scheduledPickIndex,
+      expectedVersion: scheduledNextVersion,
+      turnEndsAt: scheduledTurnEndsAt,
+    });
     revalidateDraftAndTournamentPaths(slug);
   }
 
@@ -391,30 +418,12 @@ export async function submitCaptainPickAction(
     };
   }
 
-  const [team] = await db
-    .select({
-      id: teams.id,
-      tournamentId: teams.tournamentId,
-      captainTokenHash: teams.captainTokenHash,
-    })
-    .from(teams)
-    .where(
-      and(
-        eq(teams.id, parsed.data.teamId),
-        eq(teams.tournamentId, parsed.data.tournamentId),
-      ),
-    )
-    .limit(1);
-
-  if (
-    !team ||
-    !verifyCaptainTokenHash(parsed.data.token, team.captainTokenHash)
-  ) {
-    return {
-      ok: false,
-      code: "UNAUTHORIZED",
-      error: "Token de capitão inválido para este time.",
-    };
+  const auth = await requireCaptainForTeam(
+    parsed.data.tournamentId,
+    parsed.data.teamId,
+  );
+  if (!auth.ok) {
+    return auth;
   }
 
   const outcome = await executeAtomicDraftPick({
@@ -427,39 +436,53 @@ export async function submitCaptainPickAction(
   if (!outcome.executed) {
     if (outcome.code === "TURN_EXPIRED") {
       const [currentSession] = await db
-        .select({ currentPickIndex: draftSessions.currentPickIndex })
+        .select({
+          currentPickIndex: draftSessions.currentPickIndex,
+          version: draftSessions.version,
+        })
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, parsed.data.tournamentId))
         .limit(1);
+
       if (currentSession) {
-        await draftWatchdog.executeAutoPickTimeout(
-          parsed.data.tournamentId,
-          currentSession.currentPickIndex,
-        );
+        const autoOutcome = await executeAtomicDraftPick({
+          source: "AUTO_TIMEOUT",
+          tournamentId: parsed.data.tournamentId,
+          expectedPickIndex: currentSession.currentPickIndex,
+          expectedVersion: currentSession.version,
+        });
+        if (autoOutcome.executed) {
+          await publishTournamentEvent(
+            parsed.data.tournamentId,
+            autoOutcome.event,
+          );
+          await applyDraftScheduleTransition({
+            tournamentId: parsed.data.tournamentId,
+            previousMessageId: autoOutcome.previousQstashMessageId,
+            nextState: autoOutcome.completed
+              ? "COMPLETED"
+              : autoOutcome.draftSession.state,
+            expectedPickIndex: autoOutcome.nextPickIndex,
+            expectedVersion: autoOutcome.nextVersion,
+            turnEndsAt: autoOutcome.nextTurnEndsAt,
+          });
+          revalidateDraftAndTournamentPaths(autoOutcome.tournamentSlug);
+        }
       }
     }
     return { ok: false, code: outcome.code, error: outcome.error };
   }
 
-  tournamentEventBus.publish(parsed.data.tournamentId, outcome.event);
-  if (!outcome.completed && outcome.nextTurnEndsAt !== null) {
-    draftWatchdog.schedule(
-      parsed.data.tournamentId,
-      outcome.nextPickIndex,
-      outcome.nextTurnEndsAt,
-    );
-  } else {
-    draftWatchdog.cancel(parsed.data.tournamentId);
-  }
-
-  const [t] = await db
-    .select({ slug: tournaments.slug })
-    .from(tournaments)
-    .where(eq(tournaments.id, parsed.data.tournamentId))
-    .limit(1);
-  if (t) {
-    revalidateDraftAndTournamentPaths(t.slug);
-  }
+  await publishTournamentEvent(parsed.data.tournamentId, outcome.event);
+  await applyDraftScheduleTransition({
+    tournamentId: parsed.data.tournamentId,
+    previousMessageId: outcome.previousQstashMessageId,
+    nextState: outcome.completed ? "COMPLETED" : outcome.draftSession.state,
+    expectedPickIndex: outcome.nextPickIndex,
+    expectedVersion: outcome.nextVersion,
+    turnEndsAt: outcome.nextTurnEndsAt,
+  });
+  revalidateDraftAndTournamentPaths(outcome.tournamentSlug);
 
   return { ok: true };
 }
@@ -489,25 +512,16 @@ export async function adminOverridePickAction(
     return { ok: false, code: outcome.code, error: outcome.error };
   }
 
-  tournamentEventBus.publish(parsed.data.tournamentId, outcome.event);
-  if (!outcome.completed && outcome.nextTurnEndsAt !== null) {
-    draftWatchdog.schedule(
-      parsed.data.tournamentId,
-      outcome.nextPickIndex,
-      outcome.nextTurnEndsAt,
-    );
-  } else {
-    draftWatchdog.cancel(parsed.data.tournamentId);
-  }
-
-  const [t] = await db
-    .select({ slug: tournaments.slug })
-    .from(tournaments)
-    .where(eq(tournaments.id, parsed.data.tournamentId))
-    .limit(1);
-  if (t) {
-    revalidateDraftAndTournamentPaths(t.slug);
-  }
+  await publishTournamentEvent(parsed.data.tournamentId, outcome.event);
+  await applyDraftScheduleTransition({
+    tournamentId: parsed.data.tournamentId,
+    previousMessageId: outcome.previousQstashMessageId,
+    nextState: outcome.completed ? "COMPLETED" : outcome.draftSession.state,
+    expectedPickIndex: outcome.nextPickIndex,
+    expectedVersion: outcome.nextVersion,
+    turnEndsAt: outcome.nextTurnEndsAt,
+  });
+  revalidateDraftAndTournamentPaths(outcome.tournamentSlug);
 
   return { ok: true };
 }
@@ -529,6 +543,7 @@ export async function adminRevertLastPickAction(
 
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
+  let previousQstashMessageId: string | null = null;
 
   const txResult = await db.transaction(
     async (tx): Promise<DraftControlResult> => {
@@ -633,6 +648,7 @@ export async function adminRevertLastPickAction(
         })
         .where(eq(players.id, lastPick.playerId));
 
+      previousQstashMessageId = session.qstashScheduleMessageId ?? null;
       const turn = resolveSnakeTurn(targetPickIndex, session.totalTeams);
       await tx
         .update(draftSessions)
@@ -644,6 +660,7 @@ export async function adminRevertLastPickAction(
           turnStartedAt: null,
           turnEndsAt: null,
           pausedRemainingMs: t.draftPickSeconds * 1000,
+          qstashScheduleMessageId: null,
           version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
@@ -682,8 +699,8 @@ export async function adminRevertLastPickAction(
   );
 
   if (txResult.ok && emitted) {
-    draftWatchdog.cancel(parsed.data.tournamentId);
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await cancelDraftTimeout(previousQstashMessageId);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateDraftAndTournamentPaths(slug);
   }
 
@@ -846,7 +863,7 @@ export async function adminReplacePickAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateDraftAndTournamentPaths(slug);
   }
 
@@ -870,6 +887,8 @@ export async function adminSetDraftStateAction(
 
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
+  let previousQstashMessageId: string | null = null;
+  let nextVersion = 1;
   let nextWatchdog: { active: boolean; pickIndex: number; turnEndsAt: number } =
     {
       active: false,
@@ -911,6 +930,8 @@ export async function adminSetDraftStateAction(
         };
       }
 
+      previousQstashMessageId = session.qstashScheduleMessageId ?? null;
+      nextVersion = session.version + 1;
       const targetState = parsed.data.state ?? session.state;
       const existingRemainingMs =
         session.state === "ACTIVE"
@@ -934,6 +955,7 @@ export async function adminSetDraftStateAction(
             turnStartedAt: now,
             turnEndsAt,
             pausedRemainingMs: null,
+            qstashScheduleMessageId: null,
             version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
@@ -951,6 +973,7 @@ export async function adminSetDraftStateAction(
             turnStartedAt: null,
             turnEndsAt: null,
             pausedRemainingMs: remainingMs,
+            qstashScheduleMessageId: null,
             version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
@@ -979,16 +1002,15 @@ export async function adminSetDraftStateAction(
   );
 
   if (txResult.ok && emitted) {
-    if (nextWatchdog.active) {
-      draftWatchdog.schedule(
-        parsed.data.tournamentId,
-        nextWatchdog.pickIndex,
-        nextWatchdog.turnEndsAt,
-      );
-    } else {
-      draftWatchdog.cancel(parsed.data.tournamentId);
-    }
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
+    await applyDraftScheduleTransition({
+      tournamentId: parsed.data.tournamentId,
+      previousMessageId: previousQstashMessageId,
+      nextState: nextWatchdog.active ? "ACTIVE" : "PAUSED",
+      expectedPickIndex: nextWatchdog.pickIndex,
+      expectedVersion: nextVersion,
+      turnEndsAt: nextWatchdog.active ? nextWatchdog.turnEndsAt : null,
+    });
     revalidateDraftAndTournamentPaths(slug);
   }
 
