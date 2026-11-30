@@ -18,8 +18,9 @@ export function generateCaptainToken(): { token: string; tokenHash: string } {
 
 export function verifyCaptainTokenHash(
   token: string,
-  expectedHash: string,
+  expectedHash: string | null | undefined,
 ): boolean {
+  if (!expectedHash) return false;
   const actualHash = hashCaptainToken(token);
   const bufA = Buffer.from(actualHash, "utf8");
   const bufB = Buffer.from(expectedHash, "utf8");
@@ -41,22 +42,22 @@ export interface ResolvedCaptainContext {
  * Safely resolves a captain's team context by tournament slug and opaque token.
  * Never returns captainTokenHash or player credentials.
  */
-export function resolveCaptainBySlugAndToken(
+export async function resolveCaptainBySlugAndToken(
   tournamentSlug: string,
   token: string,
-): ResolvedCaptainContext | null {
+): Promise<ResolvedCaptainContext | null> {
   if (!token || token.trim().length === 0) return null;
 
-  const tournament = db
+  const [tournament] = await db
     .select({ id: tournaments.id, slug: tournaments.slug })
     .from(tournaments)
     .where(eq(tournaments.slug, tournamentSlug))
-    .get();
+    .limit(1);
 
   if (!tournament) return null;
 
   const tokenHash = hashCaptainToken(token);
-  const team = db
+  const [team] = await db
     .select({
       id: teams.id,
       name: teams.name,
@@ -70,17 +71,17 @@ export function resolveCaptainBySlugAndToken(
         eq(teams.captainTokenHash, tokenHash),
       ),
     )
-    .get();
+    .limit(1);
 
   if (!team) return null;
 
   let captainNickname: string | null = null;
   if (team.captainPlayerId) {
-    const cap = db
+    const [cap] = await db
       .select({ nickname: players.nickname })
       .from(players)
       .where(eq(players.id, team.captainPlayerId))
-      .get();
+      .limit(1);
     captainNickname = cap?.nickname ?? null;
   }
 

@@ -11,8 +11,8 @@ export async function getTournamentMatchesData(tournamentId: string): Promise<{
   standings: GroupStandingRowDTO[];
   hasUnresolvedTie: boolean;
 }> {
-  const teams = getTournamentTeamsPublic(tournamentId);
-  const matches = getTournamentMatchesPublic(tournamentId);
+  const teams = await getTournamentTeamsPublic(tournamentId);
+  const matches = await getTournamentMatchesPublic(tournamentId);
   const { standings, hasUnresolvedTie } = computeGroupStandings(
     teams.map((t) => ({ id: t.id, name: t.name, tag: t.tag })),
     matches,

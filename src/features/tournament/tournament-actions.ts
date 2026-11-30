@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { and, eq, ne } from "drizzle-orm";
-import { db, sqlite } from "@/server/db/client";
+import { db } from "@/server/db/client";
 import { matches, teams, tournaments } from "@/server/db/schema";
 import {
   clearAdminSessionCookie,
@@ -109,11 +109,11 @@ export async function createTournamentAction(
     };
   }
 
-  const existing = db
+  const [existing] = await db
     .select({ id: tournaments.id })
     .from(tournaments)
     .where(eq(tournaments.slug, baseSlug))
-    .get();
+    .limit(1);
 
   if (existing) {
     return {
@@ -125,22 +125,20 @@ export async function createTournamentAction(
 
   const now = Date.now();
   const id = crypto.randomUUID();
-  db.insert(tournaments)
-    .values({
-      id,
-      slug: baseSlug,
-      name: parsed.data.name,
-      status: "DRAFT_PENDING",
-      structure: "ROUND_ROBIN_TO_ASYMMETRIC_DOUBLE_ELIM",
-      draftPickSeconds: parsed.data.draftPickSeconds,
-      groupBestOf: parsed.data.groupBestOf,
-      playoffBestOf: parsed.data.playoffBestOf,
-      grandFinalBestOf: parsed.data.grandFinalBestOf,
-      version: 1,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
+  await db.insert(tournaments).values({
+    id,
+    slug: baseSlug,
+    name: parsed.data.name,
+    status: "DRAFT_PENDING",
+    structure: "ROUND_ROBIN_TO_ASYMMETRIC_DOUBLE_ELIM",
+    draftPickSeconds: parsed.data.draftPickSeconds,
+    groupBestOf: parsed.data.groupBestOf,
+    playoffBestOf: parsed.data.playoffBestOf,
+    grandFinalBestOf: parsed.data.grandFinalBestOf,
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
 
   revalidatePath("/");
   revalidatePath("/admin");
@@ -170,11 +168,11 @@ export async function updateTournamentSettingsAction(
     };
   }
 
-  const existing = db
+  const [existing] = await db
     .select()
     .from(tournaments)
     .where(eq(tournaments.id, parsed.data.tournamentId))
-    .get();
+    .limit(1);
 
   if (!existing) {
     return {
@@ -210,7 +208,8 @@ export async function updateTournamentSettingsAction(
     };
   }
 
-  db.update(tournaments)
+  await db
+    .update(tournaments)
     .set({
       ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
       ...(parsed.data.draftPickSeconds !== undefined
@@ -227,8 +226,7 @@ export async function updateTournamentSettingsAction(
         : {}),
       updatedAt: Date.now(),
     })
-    .where(eq(tournaments.id, existing.id))
-    .run();
+    .where(eq(tournaments.id, existing.id));
 
   revalidatePath("/");
   revalidatePath("/admin");
@@ -269,13 +267,13 @@ export async function adminResolveTiebreakAction(
   let slug = "";
   let emittedEvent: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): ResolveTiebreakResult => {
-      const t = db
+  const txResult = await db.transaction(
+    async (tx): Promise<ResolveTiebreakResult> => {
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -292,7 +290,7 @@ export async function adminResolveTiebreakAction(
         };
       }
 
-      const groupMatches = getTournamentMatchesPublic(t.id).filter(
+      const groupMatches = (await getTournamentMatchesPublic(t.id, tx)).filter(
         (m) => m.stage === "GROUP_STAGE",
       );
       if (groupMatches.some((m) => m.status !== "FINISHED")) {
@@ -304,7 +302,7 @@ export async function adminResolveTiebreakAction(
         };
       }
 
-      const currentTeams = getTournamentTeamsPublic(t.id);
+      const currentTeams = await getTournamentTeamsPublic(t.id, undefined, tx);
       const validIds = new Set(currentTeams.map((team) => team.id));
       const uniqueInputIds = new Set(parsed.data.orderedTeamIds);
 
@@ -322,31 +320,31 @@ export async function adminResolveTiebreakAction(
       }
 
       for (let i = 0; i < parsed.data.orderedTeamIds.length; i++) {
-        db.update(teams)
+        await tx
+          .update(teams)
           .set({ seed: i + 1 })
           .where(
             and(
               eq(teams.id, parsed.data.orderedTeamIds[i]!),
               eq(teams.tournamentId, t.id),
             ),
-          )
-          .run();
+          );
       }
 
-      const allPlayers = getTournamentPlayersPublic(t.id);
-      const updatedTeams = getTournamentTeamsPublic(t.id, allPlayers);
+      const allPlayers = await getTournamentPlayersPublic(t.id, tx);
+      const updatedTeams = await getTournamentTeamsPublic(t.id, allPlayers, tx);
       const availablePool = allPlayers.filter(
         (p) => p.status === "AVAILABLE" && !p.isCaptain && p.teamId === null,
       );
-      emittedEvent = recordTournamentEventInTx(t.id, {
+      emittedEvent = await recordTournamentEventInTx(tx, t.id, {
         type: "roster_updated",
         teams: updatedTeams,
         availablePool,
       });
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emittedEvent) {
     tournamentEventBus.publish(parsed.data.tournamentId, emittedEvent);
@@ -390,14 +388,14 @@ export async function advanceToPlayoffsAction(
   let slug = "";
   let emittedEvent: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): AdvanceToPlayoffsResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<AdvanceToPlayoffsResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
 
       if (!t) {
         return {
@@ -417,7 +415,7 @@ export async function advanceToPlayoffsAction(
         };
       }
 
-      const allMatches = getTournamentMatchesPublic(t.id);
+      const allMatches = await getTournamentMatchesPublic(t.id, tx);
       const groupMatches = allMatches.filter((m) => m.stage === "GROUP_STAGE");
       if (
         groupMatches.length === 0 ||
@@ -431,7 +429,7 @@ export async function advanceToPlayoffsAction(
         };
       }
 
-      const currentTeams = getTournamentTeamsPublic(t.id);
+      const currentTeams = await getTournamentTeamsPublic(t.id, undefined, tx);
       const validIds = new Set(currentTeams.map((team) => team.id));
 
       let orderedTeamIds: string[];
@@ -461,7 +459,6 @@ export async function advanceToPlayoffsAction(
         );
 
         if (hasUnresolvedTie) {
-          // Check if Admin already saved explicit seeds 1..N via adminResolveTiebreakAction
           const preSeeded = currentTeams
             .filter((team) => team.seed !== null)
             .sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999));
@@ -485,12 +482,12 @@ export async function advanceToPlayoffsAction(
       }
 
       for (let i = 0; i < orderedTeamIds.length; i++) {
-        db.update(teams)
+        await tx
+          .update(teams)
           .set({ seed: i + 1 })
           .where(
             and(eq(teams.id, orderedTeamIds[i]!), eq(teams.tournamentId, t.id)),
-          )
-          .run();
+          );
       }
 
       const playoffMatches = generatePlayoffBracket({
@@ -503,9 +500,9 @@ export async function advanceToPlayoffsAction(
         createId: () => crypto.randomUUID(),
       });
 
-      for (const m of playoffMatches) {
-        db.insert(matches)
-          .values({
+      if (playoffMatches.length > 0) {
+        await tx.insert(matches).values(
+          playoffMatches.map((m) => ({
             id: m.id,
             tournamentId: t.id,
             stage: m.stage,
@@ -521,19 +518,20 @@ export async function advanceToPlayoffsAction(
             nextLoserMatchId: m.nextLoserMatchId,
             nextLoserSlot: m.nextLoserSlot,
             createdAt: now,
-          })
-          .run();
+          })),
+        );
       }
 
-      db.update(tournaments)
+      await tx
+        .update(tournaments)
         .set({ status: "PLAYOFFS", updatedAt: now })
-        .where(eq(tournaments.id, t.id))
-        .run();
+        .where(eq(tournaments.id, t.id));
 
-      const updatedTeams = getTournamentTeamsPublic(t.id);
-      const updatedMatches = getTournamentMatchesPublic(t.id);
+      const updatedTeams = await getTournamentTeamsPublic(t.id, undefined, tx);
+      const updatedMatches = await getTournamentMatchesPublic(t.id, tx);
 
-      emittedEvent = recordTournamentEventInTx(
+      emittedEvent = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "tournament_phase_changed",
@@ -545,8 +543,8 @@ export async function advanceToPlayoffsAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emittedEvent) {
     tournamentEventBus.publish(parsed.data.tournamentId, emittedEvent);
@@ -592,14 +590,14 @@ export async function adminRevertToGroupStageAction(
   let slug = "";
   let emittedEvent: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): RevertToGroupStageResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<RevertToGroupStageResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
 
       if (!t) {
         return {
@@ -618,9 +616,9 @@ export async function adminRevertToGroupStageAction(
         };
       }
 
-      const playoffMatches = getTournamentMatchesPublic(t.id).filter(
-        (m) => m.stage !== "GROUP_STAGE",
-      );
+      const playoffMatches = (
+        await getTournamentMatchesPublic(t.id, tx)
+      ).filter((m) => m.stage !== "GROUP_STAGE");
       const startedOrFinished = playoffMatches.filter(
         (m) => m.status === "LIVE" || m.status === "FINISHED",
       );
@@ -637,26 +635,27 @@ export async function adminRevertToGroupStageAction(
         };
       }
 
-      db.delete(matches)
+      await tx
+        .delete(matches)
         .where(
           and(eq(matches.tournamentId, t.id), ne(matches.stage, "GROUP_STAGE")),
-        )
-        .run();
+        );
 
-      db.update(teams)
+      await tx
+        .update(teams)
         .set({ seed: null })
-        .where(eq(teams.tournamentId, t.id))
-        .run();
+        .where(eq(teams.tournamentId, t.id));
 
-      db.update(tournaments)
+      await tx
+        .update(tournaments)
         .set({ status: "GROUP_STAGE", updatedAt: now })
-        .where(eq(tournaments.id, t.id))
-        .run();
+        .where(eq(tournaments.id, t.id));
 
-      const updatedTeams = getTournamentTeamsPublic(t.id);
-      const updatedMatches = getTournamentMatchesPublic(t.id);
+      const updatedTeams = await getTournamentTeamsPublic(t.id, undefined, tx);
+      const updatedMatches = await getTournamentMatchesPublic(t.id, tx);
 
-      emittedEvent = recordTournamentEventInTx(
+      emittedEvent = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "tournament_phase_changed",
@@ -668,8 +667,8 @@ export async function adminRevertToGroupStageAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emittedEvent) {
     tournamentEventBus.publish(parsed.data.tournamentId, emittedEvent);

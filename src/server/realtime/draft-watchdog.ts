@@ -16,13 +16,15 @@ function getTimerMap(): Map<string, NodeJS.Timeout> {
   return globalForWatchdog.__tsurusWatchdog;
 }
 
-function safeRevalidateTournamentPaths(tournamentId: string): void {
+async function safeRevalidateTournamentPaths(
+  tournamentId: string,
+): Promise<void> {
   try {
-    const t = db
+    const [t] = await db
       .select({ slug: tournaments.slug })
       .from(tournaments)
       .where(eq(tournaments.id, tournamentId))
-      .get();
+      .limit(1);
     if (!t) return;
     revalidatePath(`/t/${t.slug}/draft`);
     revalidatePath(`/t/${t.slug}/bracket`);
@@ -43,7 +45,7 @@ export const draftWatchdog = {
     const delayMs = Math.max(0, turnEndsAt - Date.now()) + 25;
     const timer = setTimeout(() => {
       getTimerMap().delete(tournamentId);
-      this.executeAutoPickTimeout(tournamentId, expectedPickIndex);
+      void this.executeAutoPickTimeout(tournamentId, expectedPickIndex);
     }, delayMs);
     timer.unref?.();
     getTimerMap().set(tournamentId, timer);
@@ -58,11 +60,11 @@ export const draftWatchdog = {
     }
   },
 
-  executeAutoPickTimeout(
+  async executeAutoPickTimeout(
     tournamentId: string,
     expectedPickIndex: number,
-  ): boolean {
-    const outcome = executeAtomicDraftPick({
+  ): Promise<boolean> {
+    const outcome = await executeAtomicDraftPick({
       source: "AUTO_TIMEOUT",
       tournamentId,
       expectedPickIndex,
@@ -83,26 +85,29 @@ export const draftWatchdog = {
       this.cancel(tournamentId);
     }
 
-    safeRevalidateTournamentPaths(tournamentId);
+    await safeRevalidateTournamentPaths(tournamentId);
     return true;
   },
 
-  recoverActiveDrafts(): void {
-    const activeSessions = db
+  async recoverActiveDrafts(): Promise<void> {
+    if (!process.env.DATABASE_URL?.trim()) {
+      return;
+    }
+
+    const activeSessions = await db
       .select({
         tournamentId: draftSessions.tournamentId,
         currentPickIndex: draftSessions.currentPickIndex,
         turnEndsAt: draftSessions.turnEndsAt,
       })
       .from(draftSessions)
-      .where(eq(draftSessions.state, "ACTIVE"))
-      .all();
+      .where(eq(draftSessions.state, "ACTIVE"));
 
     const now = Date.now();
     for (const session of activeSessions) {
       if (session.turnEndsAt === null) continue;
       if (now >= session.turnEndsAt) {
-        this.executeAutoPickTimeout(
+        await this.executeAutoPickTimeout(
           session.tournamentId,
           session.currentPickIndex,
         );

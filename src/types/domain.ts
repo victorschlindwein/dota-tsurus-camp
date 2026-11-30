@@ -15,6 +15,8 @@ export const PLAYER_ROLE_ORDER: readonly PlayerRole[] = [
 
 export type PlayerStatus = "AVAILABLE" | "DRAFTED";
 
+export type UserRole = "ADMIN" | "CAPTAIN" | "MEMBER";
+
 export type DraftSessionState = "PENDING" | "ACTIVE" | "PAUSED" | "COMPLETED";
 export type PickSource = "CAPTAIN" | "AUTO_TIMEOUT" | "ADMIN_OVERRIDE";
 

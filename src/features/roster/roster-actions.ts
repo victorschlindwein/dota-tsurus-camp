@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
-import { db, sqlite } from "@/server/db/client";
+import { db, type DbExecutor } from "@/server/db/client";
 import { draftPicks, players, teams, tournaments } from "@/server/db/schema";
 import { requireAdmin } from "@/server/auth/admin";
 import { generateCaptainToken } from "@/server/auth/captain";
@@ -26,16 +26,22 @@ import {
 } from "./roster-schemas";
 import type { TournamentLiveEvent } from "@/types/realtime";
 
-function buildRosterUpdatedEvent(
+async function buildRosterUpdatedEvent(
+  executor: DbExecutor,
   tournamentId: string,
   now: number,
-): TournamentLiveEvent {
-  const allPlayers = getTournamentPlayersPublic(tournamentId);
-  const publicTeams = getTournamentTeamsPublic(tournamentId, allPlayers);
+): Promise<TournamentLiveEvent> {
+  const allPlayers = await getTournamentPlayersPublic(tournamentId, executor);
+  const publicTeams = await getTournamentTeamsPublic(
+    tournamentId,
+    allPlayers,
+    executor,
+  );
   const availablePool = allPlayers.filter(
     (p) => p.status === "AVAILABLE" && !p.isCaptain && p.teamId === null,
   );
   return recordTournamentEventInTx(
+    executor,
     tournamentId,
     {
       type: "roster_updated",
@@ -86,14 +92,14 @@ export async function createPlayerAction(
   let emitted: TournamentLiveEvent | null = null;
   const playerId = crypto.randomUUID();
 
-  const txResult = sqlite
-    .transaction((): PlayerMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<PlayerMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -112,7 +118,7 @@ export async function createPlayerAction(
         };
       }
 
-      const duplicate = db
+      const [duplicate] = await tx
         .select({ id: players.id })
         .from(players)
         .where(
@@ -121,7 +127,7 @@ export async function createPlayerAction(
             eq(players.nickname, parsed.data.nickname),
           ),
         )
-        .get();
+        .limit(1);
 
       if (duplicate) {
         return {
@@ -131,27 +137,24 @@ export async function createPlayerAction(
         };
       }
 
-      db.insert(players)
-        .values({
-          id: playerId,
-          tournamentId: t.id,
-          nickname: parsed.data.nickname,
-          mmr: parsed.data.mmr,
-          rankLabel: parsed.data.rankLabel,
-          rolesJson: JSON.stringify(parsed.data.roles),
-          status: "AVAILABLE",
-          teamId: null,
-          isCaptain: 0,
-          draftSlot: null,
-          role: "MEMBER",
-          createdAt: now,
-        })
-        .run();
+      await tx.insert(players).values({
+        id: playerId,
+        tournamentId: t.id,
+        nickname: parsed.data.nickname,
+        mmr: parsed.data.mmr,
+        rankLabel: parsed.data.rankLabel,
+        roles: parsed.data.roles,
+        status: "AVAILABLE",
+        teamId: null,
+        isCaptain: false,
+        draftSlot: null,
+        createdAt: now,
+      });
 
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true, playerId };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -179,14 +182,14 @@ export async function updatePlayerAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): PlayerMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<PlayerMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -196,7 +199,7 @@ export async function updatePlayerAction(
       }
       slug = t.slug;
 
-      const existing = db
+      const [existing] = await tx
         .select()
         .from(players)
         .where(
@@ -205,7 +208,7 @@ export async function updatePlayerAction(
             eq(players.tournamentId, t.id),
           ),
         )
-        .get();
+        .limit(1);
       if (!existing) {
         return {
           ok: false,
@@ -218,7 +221,7 @@ export async function updatePlayerAction(
         parsed.data.nickname !== undefined &&
         parsed.data.nickname !== existing.nickname
       ) {
-        const dup = db
+        const [dup] = await tx
           .select({ id: players.id })
           .from(players)
           .where(
@@ -227,7 +230,7 @@ export async function updatePlayerAction(
               eq(players.nickname, parsed.data.nickname),
             ),
           )
-          .get();
+          .limit(1);
         if (dup) {
           return {
             ok: false,
@@ -237,7 +240,8 @@ export async function updatePlayerAction(
         }
       }
 
-      db.update(players)
+      await tx
+        .update(players)
         .set({
           ...(parsed.data.nickname !== undefined
             ? { nickname: parsed.data.nickname }
@@ -247,16 +251,15 @@ export async function updatePlayerAction(
             ? { rankLabel: parsed.data.rankLabel }
             : {}),
           ...(parsed.data.roles !== undefined
-            ? { rolesJson: JSON.stringify(parsed.data.roles) }
+            ? { roles: parsed.data.roles }
             : {}),
         })
-        .where(eq(players.id, existing.id))
-        .run();
+        .where(eq(players.id, existing.id));
 
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true, playerId: existing.id };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -284,14 +287,14 @@ export async function deletePlayerAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): PlayerMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<PlayerMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -309,7 +312,7 @@ export async function deletePlayerAction(
         };
       }
 
-      const existing = db
+      const [existing] = await tx
         .select()
         .from(players)
         .where(
@@ -318,7 +321,7 @@ export async function deletePlayerAction(
             eq(players.tournamentId, t.id),
           ),
         )
-        .get();
+        .limit(1);
       if (!existing) {
         return {
           ok: false,
@@ -327,11 +330,11 @@ export async function deletePlayerAction(
         };
       }
 
-      const hasPick = db
+      const [hasPick] = await tx
         .select({ id: draftPicks.id })
         .from(draftPicks)
         .where(eq(draftPicks.playerId, existing.id))
-        .get();
+        .limit(1);
       if (hasPick) {
         return {
           ok: false,
@@ -340,18 +343,18 @@ export async function deletePlayerAction(
         };
       }
 
-      if (existing.isCaptain === 1 && existing.teamId) {
-        db.update(teams)
+      if (existing.isCaptain && existing.teamId) {
+        await tx
+          .update(teams)
           .set({ captainPlayerId: null })
-          .where(eq(teams.id, existing.teamId))
-          .run();
+          .where(eq(teams.id, existing.teamId));
       }
 
-      db.delete(players).where(eq(players.id, existing.id)).run();
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      await tx.delete(players).where(eq(players.id, existing.id));
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true, playerId: existing.id };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -395,14 +398,14 @@ export async function createTeamAction(
   const teamId = crypto.randomUUID();
   const { token, tokenHash } = generateCaptainToken();
 
-  const txResult = sqlite
-    .transaction((): CreateTeamResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<CreateTeamResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -420,11 +423,10 @@ export async function createTeamAction(
         };
       }
 
-      const existingTeams = db
+      const existingTeams = await tx
         .select()
         .from(teams)
-        .where(eq(teams.tournamentId, t.id))
-        .all();
+        .where(eq(teams.tournamentId, t.id));
 
       if (
         existingTeams.some(
@@ -453,7 +455,7 @@ export async function createTeamAction(
 
       let captainId: string | null = null;
       if (parsed.data.captainPlayerId) {
-        const cap = db
+        const [cap] = await tx
           .select()
           .from(players)
           .where(
@@ -461,11 +463,11 @@ export async function createTeamAction(
               eq(players.id, parsed.data.captainPlayerId),
               eq(players.tournamentId, t.id),
               eq(players.status, "AVAILABLE"),
-              eq(players.isCaptain, 0),
+              eq(players.isCaptain, false),
               isNull(players.teamId),
             ),
           )
-          .get();
+          .limit(1);
 
         if (!cap) {
           return {
@@ -477,37 +479,34 @@ export async function createTeamAction(
         captainId = cap.id;
       }
 
-      db.insert(teams)
-        .values({
-          id: teamId,
-          tournamentId: t.id,
-          name: parsed.data.name,
-          tag: parsed.data.tag,
-          draftOrder: parsed.data.draftOrder,
-          captainPlayerId: captainId,
-          captainTokenHash: tokenHash,
-          seed: null,
-          createdAt: now,
-        })
-        .run();
+      await tx.insert(teams).values({
+        id: teamId,
+        tournamentId: t.id,
+        name: parsed.data.name,
+        tag: parsed.data.tag,
+        draftOrder: parsed.data.draftOrder,
+        captainPlayerId: captainId,
+        captainTokenHash: tokenHash,
+        seed: null,
+        createdAt: now,
+      });
 
       if (captainId) {
-        db.update(players)
+        await tx
+          .update(players)
           .set({
             status: "DRAFTED",
             teamId,
-            isCaptain: 1,
+            isCaptain: true,
             draftSlot: 1,
-            role: "CAPTAIN",
           })
-          .where(eq(players.id, captainId))
-          .run();
+          .where(eq(players.id, captainId));
       }
 
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true, teamId, captainToken: token };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -549,14 +548,14 @@ export async function updateTeamAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): TeamMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<TeamMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -575,23 +574,22 @@ export async function updateTeamAction(
         };
       }
 
-      const existing = db
+      const [existing] = await tx
         .select()
         .from(teams)
         .where(
           and(eq(teams.id, parsed.data.teamId), eq(teams.tournamentId, t.id)),
         )
-        .get();
+        .limit(1);
       if (!existing) {
         return { ok: false, code: "NOT_FOUND", error: "Time não encontrado." };
       }
 
-      const otherTeams = db
+      const allTeams = await tx
         .select()
         .from(teams)
-        .where(eq(teams.tournamentId, t.id))
-        .all()
-        .filter((tm) => tm.id !== existing.id);
+        .where(eq(teams.tournamentId, t.id));
+      const otherTeams = allTeams.filter((tm) => tm.id !== existing.id);
 
       if (
         parsed.data.name !== undefined &&
@@ -629,7 +627,8 @@ export async function updateTeamAction(
         };
       }
 
-      db.update(teams)
+      await tx
+        .update(teams)
         .set({
           ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
           ...(parsed.data.tag !== undefined ? { tag: parsed.data.tag } : {}),
@@ -637,13 +636,12 @@ export async function updateTeamAction(
             ? { draftOrder: parsed.data.draftOrder }
             : {}),
         })
-        .where(eq(teams.id, existing.id))
-        .run();
+        .where(eq(teams.id, existing.id));
 
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true, teamId: existing.id };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -671,14 +669,14 @@ export async function deleteTeamAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): TeamMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<TeamMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -696,33 +694,32 @@ export async function deleteTeamAction(
         };
       }
 
-      const existing = db
+      const [existing] = await tx
         .select()
         .from(teams)
         .where(
           and(eq(teams.id, parsed.data.teamId), eq(teams.tournamentId, t.id)),
         )
-        .get();
+        .limit(1);
       if (!existing) {
         return { ok: false, code: "NOT_FOUND", error: "Time não encontrado." };
       }
 
-      db.update(players)
+      await tx
+        .update(players)
         .set({
           status: "AVAILABLE",
           teamId: null,
-          isCaptain: 0,
+          isCaptain: false,
           draftSlot: null,
-          role: "MEMBER",
         })
-        .where(eq(players.teamId, existing.id))
-        .run();
+        .where(eq(players.teamId, existing.id));
 
-      db.delete(teams).where(eq(teams.id, existing.id)).run();
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      await tx.delete(teams).where(eq(teams.id, existing.id));
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true, teamId: existing.id };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -750,14 +747,14 @@ export async function assignCaptainAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): TeamMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<TeamMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -775,18 +772,18 @@ export async function assignCaptainAction(
         };
       }
 
-      const team = db
+      const [team] = await tx
         .select()
         .from(teams)
         .where(
           and(eq(teams.id, parsed.data.teamId), eq(teams.tournamentId, t.id)),
         )
-        .get();
+        .limit(1);
       if (!team) {
         return { ok: false, code: "NOT_FOUND", error: "Time não encontrado." };
       }
 
-      const candidate = db
+      const [candidate] = await tx
         .select()
         .from(players)
         .where(
@@ -795,11 +792,11 @@ export async function assignCaptainAction(
             eq(players.tournamentId, t.id),
           ),
         )
-        .get();
+        .limit(1);
       if (
         !candidate ||
         candidate.status !== "AVAILABLE" ||
-        candidate.isCaptain === 1 ||
+        candidate.isCaptain ||
         candidate.teamId !== null
       ) {
         return {
@@ -811,38 +808,36 @@ export async function assignCaptainAction(
       }
 
       if (team.captainPlayerId) {
-        db.update(players)
+        await tx
+          .update(players)
           .set({
             status: "AVAILABLE",
             teamId: null,
-            isCaptain: 0,
+            isCaptain: false,
             draftSlot: null,
-            role: "MEMBER",
           })
-          .where(eq(players.id, team.captainPlayerId))
-          .run();
+          .where(eq(players.id, team.captainPlayerId));
       }
 
-      db.update(players)
+      await tx
+        .update(players)
         .set({
           status: "DRAFTED",
           teamId: team.id,
-          isCaptain: 1,
+          isCaptain: true,
           draftSlot: 1,
-          role: "CAPTAIN",
         })
-        .where(eq(players.id, candidate.id))
-        .run();
+        .where(eq(players.id, candidate.id));
 
-      db.update(teams)
+      await tx
+        .update(teams)
         .set({ captainPlayerId: candidate.id })
-        .where(eq(teams.id, team.id))
-        .run();
+        .where(eq(teams.id, team.id));
 
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true, teamId: team.id };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -883,14 +878,14 @@ export async function setTeamDraftOrdersAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): SetDraftOrdersResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<SetDraftOrdersResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -909,11 +904,10 @@ export async function setTeamDraftOrdersAction(
         };
       }
 
-      const existingTeams = db
+      const existingTeams = await tx
         .select({ id: teams.id })
         .from(teams)
-        .where(eq(teams.tournamentId, t.id))
-        .all();
+        .where(eq(teams.tournamentId, t.id));
 
       const n = existingTeams.length;
       if (parsed.data.teamOrders.length !== n) {
@@ -952,22 +946,22 @@ export async function setTeamDraftOrdersAction(
       }
 
       // Clear first to prevent transient unique constraint violation during swaps
-      db.update(teams)
+      await tx
+        .update(teams)
         .set({ draftOrder: null })
-        .where(eq(teams.tournamentId, t.id))
-        .run();
+        .where(eq(teams.tournamentId, t.id));
 
       for (const entry of parsed.data.teamOrders) {
-        db.update(teams)
+        await tx
+          .update(teams)
           .set({ draftOrder: entry.draftOrder })
-          .where(and(eq(teams.id, entry.teamId), eq(teams.tournamentId, t.id)))
-          .run();
+          .where(and(eq(teams.id, entry.teamId), eq(teams.tournamentId, t.id)));
       }
 
-      emitted = buildRosterUpdatedEvent(t.id, now);
+      emitted = await buildRosterUpdatedEvent(tx, t.id, now);
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -1000,7 +994,7 @@ export async function regenerateCaptainTokenAction(
     };
   }
 
-  const team = db
+  const [team] = await db
     .select({ id: teams.id, tournamentId: teams.tournamentId })
     .from(teams)
     .where(
@@ -1009,17 +1003,17 @@ export async function regenerateCaptainTokenAction(
         eq(teams.tournamentId, parsed.data.tournamentId),
       ),
     )
-    .get();
+    .limit(1);
 
   if (!team) {
     return { ok: false, code: "NOT_FOUND", error: "Time não encontrado." };
   }
 
   const { token, tokenHash } = generateCaptainToken();
-  db.update(teams)
+  await db
+    .update(teams)
     .set({ captainTokenHash: tokenHash })
-    .where(eq(teams.id, team.id))
-    .run();
+    .where(eq(teams.id, team.id));
 
   return { ok: true, teamId: team.id, captainToken: token };
 }

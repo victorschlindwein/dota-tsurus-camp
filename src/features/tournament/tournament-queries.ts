@@ -18,7 +18,7 @@ import type {
 import type { TournamentSnapshotDTO } from "@/types/realtime";
 
 export async function listTournaments(): Promise<TournamentSummaryDTO[]> {
-  const rows = db
+  const rows = await db
     .select({
       id: tournaments.id,
       slug: tournaments.slug,
@@ -34,26 +34,23 @@ export async function listTournaments(): Promise<TournamentSummaryDTO[]> {
       updatedAt: tournaments.updatedAt,
     })
     .from(tournaments)
-    .orderBy(desc(tournaments.createdAt))
-    .all();
+    .orderBy(desc(tournaments.createdAt));
 
-  const teamCounts = db
+  const teamCounts = await db
     .select({
       tournamentId: teams.tournamentId,
       count: sql<number>`count(*)`,
     })
     .from(teams)
-    .groupBy(teams.tournamentId)
-    .all();
+    .groupBy(teams.tournamentId);
 
-  const playerCounts = db
+  const playerCounts = await db
     .select({
       tournamentId: players.tournamentId,
       count: sql<number>`count(*)`,
     })
     .from(players)
-    .groupBy(players.tournamentId)
-    .all();
+    .groupBy(players.tournamentId);
 
   const teamCountMap = new Map(
     teamCounts.map((r) => [r.tournamentId, Number(r.count)]),
@@ -83,24 +80,22 @@ export async function listTournaments(): Promise<TournamentSummaryDTO[]> {
 export async function getTournamentSummaryBySlug(
   slug: string,
 ): Promise<TournamentSummaryDTO | null> {
-  const t = db
+  const [t] = await db
     .select()
     .from(tournaments)
     .where(eq(tournaments.slug, slug))
-    .get();
+    .limit(1);
 
   if (!t) return null;
 
-  const teamCountRow = db
+  const [teamCountRow] = await db
     .select({ count: sql<number>`count(*)` })
     .from(teams)
-    .where(eq(teams.tournamentId, t.id))
-    .get();
-  const playerCountRow = db
+    .where(eq(teams.tournamentId, t.id));
+  const [playerCountRow] = await db
     .select({ count: sql<number>`count(*)` })
     .from(players)
-    .where(eq(players.tournamentId, t.id))
-    .get();
+    .where(eq(players.tournamentId, t.id));
 
   return {
     id: t.id,
@@ -152,7 +147,7 @@ export async function getAdminTournamentPanelData(slug: string): Promise<{
     };
   }
 
-  const snapshot = buildTournamentSnapshotBySlug(slug);
+  const snapshot = await buildTournamentSnapshotBySlug(slug);
   if (!snapshot) {
     return {
       authenticated: true,

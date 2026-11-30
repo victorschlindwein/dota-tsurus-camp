@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { db, sqlite } from "@/server/db/client";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { db } from "@/server/db/client";
 import {
   draftPicks,
   draftSessions,
@@ -9,7 +9,7 @@ import {
   teams,
   tournaments,
 } from "@/server/db/schema";
-import { parseRolesJson } from "@/lib/utils";
+import { isValidPlayerRole, normalizePlayerRoles } from "@/lib/utils";
 import {
   TOTAL_DRAFT_ROUNDS,
   resolveSnakeTurn,
@@ -20,7 +20,7 @@ import {
   getTournamentMatchesPublic,
   recordTournamentEventInTx,
 } from "./snapshot-builder";
-import type { GroupSeriesBestOf, PickSource } from "@/types/domain";
+import type { GroupSeriesBestOf, PickSource, PlayerRole } from "@/types/domain";
 import type {
   DraftPickDTO,
   DraftSessionDTO,
@@ -68,22 +68,29 @@ export type CommitPickInput =
       source: "AUTO_TIMEOUT";
       tournamentId: string;
       expectedPickIndex: number;
+      expectedVersion?: number;
     };
+
+function normalizeRoles(roles: unknown): PlayerRole[] {
+  if (!Array.isArray(roles)) return ["POS_1"];
+  const normalized = normalizePlayerRoles(roles.filter(isValidPlayerRole));
+  return normalized.length > 0 ? normalized : ["POS_1"];
+}
 
 /**
  * Executes an atomic Snake Draft pick (CAPTAIN, AUTO_TIMEOUT, or ADMIN_OVERRIDE)
- * inside a SQLite IMMEDIATE write transaction to eliminate race conditions.
+ * inside a Postgres transaction with row-level locking (`FOR UPDATE`) to eliminate race conditions.
  */
-export function executeAtomicDraftPick(
+export async function executeAtomicDraftPick(
   input: CommitPickInput,
-): CommitPickOutcome {
-  const runTx = sqlite.transaction((): CommitPickOutcome => {
+): Promise<CommitPickOutcome> {
+  return db.transaction(async (tx): Promise<CommitPickOutcome> => {
     const now = Date.now();
-    const tournament = db
+    const [tournament] = await tx
       .select()
       .from(tournaments)
       .where(eq(tournaments.id, input.tournamentId))
-      .get();
+      .limit(1);
 
     if (!tournament) {
       return {
@@ -93,11 +100,12 @@ export function executeAtomicDraftPick(
       };
     }
 
-    const session = db
+    const [session] = await tx
       .select()
       .from(draftSessions)
       .where(eq(draftSessions.tournamentId, input.tournamentId))
-      .get();
+      .for("update")
+      .limit(1);
 
     if (!session) {
       return {
@@ -111,8 +119,10 @@ export function executeAtomicDraftPick(
       if (
         session.state !== "ACTIVE" ||
         session.currentPickIndex !== input.expectedPickIndex ||
+        (input.expectedVersion !== undefined &&
+          session.version !== input.expectedVersion) ||
         session.turnEndsAt === null ||
-        now < session.turnEndsAt
+        now < session.turnEndsAt - 500
       ) {
         return {
           executed: false,
@@ -170,18 +180,18 @@ export function executeAtomicDraftPick(
       | {
           id: string;
           nickname: string;
-          rolesJson: string;
+          roles: PlayerRole[];
           mmr: number | null;
           rankLabel: string | null;
         }
       | undefined;
 
     if (input.source === "AUTO_TIMEOUT") {
-      const pool = db
+      const pool = await tx
         .select({
           id: players.id,
           nickname: players.nickname,
-          rolesJson: players.rolesJson,
+          roles: players.roles,
           mmr: players.mmr,
           rankLabel: players.rankLabel,
         })
@@ -190,25 +200,24 @@ export function executeAtomicDraftPick(
           and(
             eq(players.tournamentId, input.tournamentId),
             eq(players.status, "AVAILABLE"),
-            eq(players.isCaptain, 0),
+            eq(players.isCaptain, false),
             isNull(players.teamId),
           ),
         )
-        .orderBy(asc(players.id))
-        .all();
+        .orderBy(asc(players.id));
 
       if (pool.length === 0) {
-        // Failsafe pause if pool unexpectedly exhausted
-        db.update(draftSessions)
+        await tx
+          .update(draftSessions)
           .set({
             state: "PAUSED",
             turnStartedAt: null,
             turnEndsAt: null,
             pausedRemainingMs: tournament.draftPickSeconds * 1000,
+            version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
-          .where(eq(draftSessions.id, session.id))
-          .run();
+          .where(eq(draftSessions.id, session.id));
 
         return {
           executed: false,
@@ -219,11 +228,11 @@ export function executeAtomicDraftPick(
 
       selectedPlayerRow = pool[crypto.randomInt(0, pool.length)]!;
     } else {
-      selectedPlayerRow = db
+      const [found] = await tx
         .select({
           id: players.id,
           nickname: players.nickname,
-          rolesJson: players.rolesJson,
+          roles: players.roles,
           mmr: players.mmr,
           rankLabel: players.rankLabel,
         })
@@ -233,11 +242,12 @@ export function executeAtomicDraftPick(
             eq(players.id, input.playerId),
             eq(players.tournamentId, input.tournamentId),
             eq(players.status, "AVAILABLE"),
-            eq(players.isCaptain, 0),
+            eq(players.isCaptain, false),
             isNull(players.teamId),
           ),
         )
-        .get();
+        .limit(1);
+      selectedPlayerRow = found;
     }
 
     if (!selectedPlayerRow) {
@@ -248,7 +258,7 @@ export function executeAtomicDraftPick(
       };
     }
 
-    const updatePlayerRes = db
+    const updatedPlayers = await tx
       .update(players)
       .set({
         status: "DRAFTED",
@@ -260,13 +270,13 @@ export function executeAtomicDraftPick(
           eq(players.id, selectedPlayerRow.id),
           eq(players.tournamentId, input.tournamentId),
           eq(players.status, "AVAILABLE"),
-          eq(players.isCaptain, 0),
+          eq(players.isCaptain, false),
           isNull(players.teamId),
         ),
       )
-      .run();
+      .returning({ id: players.id });
 
-    if (updatePlayerRes.changes !== 1) {
+    if (updatedPlayers.length !== 1) {
       return {
         executed: false,
         code: "PLAYER_UNAVAILABLE",
@@ -277,20 +287,18 @@ export function executeAtomicDraftPick(
     const pickId = crypto.randomUUID();
     const pickSource: PickSource = input.source;
 
-    db.insert(draftPicks)
-      .values({
-        id: pickId,
-        draftSessionId: session.id,
-        tournamentId: input.tournamentId,
-        pickIndex: session.currentPickIndex,
-        roundNumber: turn.roundNumber,
-        pickInRound: turn.pickInRound,
-        teamId: activeTeamId,
-        playerId: selectedPlayerRow.id,
-        pickSource,
-        pickedAt: now,
-      })
-      .run();
+    await tx.insert(draftPicks).values({
+      id: pickId,
+      draftSessionId: session.id,
+      tournamentId: input.tournamentId,
+      pickIndex: session.currentPickIndex,
+      roundNumber: turn.roundNumber,
+      pickInRound: turn.pickInRound,
+      teamId: activeTeamId,
+      playerId: selectedPlayerRow.id,
+      pickSource,
+      pickedAt: now,
+    });
 
     const nextPickIndex = session.currentPickIndex + 1;
     const isCompleted = nextPickIndex >= totalPicks;
@@ -299,7 +307,8 @@ export function executeAtomicDraftPick(
     let generatedMatches: MatchDTO[] | undefined;
 
     if (isCompleted) {
-      db.update(draftSessions)
+      await tx
+        .update(draftSessions)
         .set({
           state: "COMPLETED",
           currentPickIndex: nextPickIndex,
@@ -308,32 +317,31 @@ export function executeAtomicDraftPick(
           turnStartedAt: null,
           turnEndsAt: null,
           pausedRemainingMs: null,
+          version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
-        .where(eq(draftSessions.id, session.id))
-        .run();
+        .where(eq(draftSessions.id, session.id));
 
       newTournamentStatus = "GROUP_STAGE";
-      db.update(tournaments)
+      await tx
+        .update(tournaments)
         .set({ status: "GROUP_STAGE", updatedAt: now })
-        .where(eq(tournaments.id, input.tournamentId))
-        .run();
+        .where(eq(tournaments.id, input.tournamentId));
 
-      const orderedTeams = db
+      const orderedTeams = await tx
         .select({ id: teams.id })
         .from(teams)
         .where(eq(teams.tournamentId, input.tournamentId))
-        .orderBy(asc(teams.draftOrder))
-        .all();
+        .orderBy(asc(teams.draftOrder));
 
       const rrMatches = generateRoundRobinMatches(
         orderedTeams,
         tournament.groupBestOf as GroupSeriesBestOf,
       );
 
-      for (const m of rrMatches) {
-        db.insert(matches)
-          .values({
+      if (rrMatches.length > 0) {
+        await tx.insert(matches).values(
+          rrMatches.map((m) => ({
             id: crypto.randomUUID(),
             tournamentId: input.tournamentId,
             stage: m.stage,
@@ -345,14 +353,17 @@ export function executeAtomicDraftPick(
             teamBId: m.teamBId,
             status: m.status,
             createdAt: now,
-          })
-          .run();
+          })),
+        );
       }
 
-      generatedMatches = getTournamentMatchesPublic(input.tournamentId);
+      generatedMatches = await getTournamentMatchesPublic(
+        input.tournamentId,
+        tx,
+      );
     } else {
       const nextTurn = resolveSnakeTurn(nextPickIndex, session.totalTeams);
-      const nextTeam = db
+      const [nextTeam] = await tx
         .select({ id: teams.id })
         .from(teams)
         .where(
@@ -361,7 +372,7 @@ export function executeAtomicDraftPick(
             eq(teams.draftOrder, nextTurn.targetDraftOrder),
           ),
         )
-        .get();
+        .limit(1);
 
       if (!nextTeam) {
         throw new Error(
@@ -371,7 +382,8 @@ export function executeAtomicDraftPick(
 
       if (session.state === "ACTIVE") {
         nextTurnEndsAt = now + tournament.draftPickSeconds * 1000;
-        db.update(draftSessions)
+        await tx
+          .update(draftSessions)
           .set({
             currentPickIndex: nextPickIndex,
             currentRound: nextTurn.roundNumber,
@@ -379,13 +391,13 @@ export function executeAtomicDraftPick(
             turnStartedAt: now,
             turnEndsAt: nextTurnEndsAt,
             pausedRemainingMs: null,
+            version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
-          .where(eq(draftSessions.id, session.id))
-          .run();
+          .where(eq(draftSessions.id, session.id));
       } else {
-        // Keep PAUSED state on ADMIN_OVERRIDE when paused
-        db.update(draftSessions)
+        await tx
+          .update(draftSessions)
           .set({
             currentPickIndex: nextPickIndex,
             currentRound: nextTurn.roundNumber,
@@ -393,14 +405,18 @@ export function executeAtomicDraftPick(
             turnStartedAt: null,
             turnEndsAt: null,
             pausedRemainingMs: tournament.draftPickSeconds * 1000,
+            version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
-          .where(eq(draftSessions.id, session.id))
-          .run();
+          .where(eq(draftSessions.id, session.id));
       }
     }
 
-    const updatedSession = getTournamentDraftSessionPublic(input.tournamentId)!;
+    const updatedSession = (await getTournamentDraftSessionPublic(
+      input.tournamentId,
+      undefined,
+      tx,
+    ))!;
     const pickDto: DraftPickDTO = {
       id: pickId,
       pickIndex: session.currentPickIndex,
@@ -409,14 +425,15 @@ export function executeAtomicDraftPick(
       teamId: activeTeamId,
       playerId: selectedPlayerRow.id,
       playerNickname: selectedPlayerRow.nickname,
-      playerRoles: parseRolesJson(selectedPlayerRow.rolesJson),
+      playerRoles: normalizeRoles(selectedPlayerRow.roles),
       playerMmr: selectedPlayerRow.mmr,
       playerRankLabel: selectedPlayerRow.rankLabel,
       pickSource,
       pickedAt: now,
     };
 
-    const event = recordTournamentEventInTx(
+    const event = await recordTournamentEventInTx(
+      tx,
       input.tournamentId,
       {
         type: "draft_pick_committed",
@@ -439,6 +456,4 @@ export function executeAtomicDraftPick(
       generatedMatches,
     };
   });
-
-  return runTx.immediate();
 }
