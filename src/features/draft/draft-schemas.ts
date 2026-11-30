@@ -16,7 +16,8 @@ export const submitCaptainPickSchema = z.object({
   tournamentId: z.string().min(1),
   teamId: z.string().min(1),
   playerId: z.string().min(1),
-  token: z.string().min(1),
+  // Optional legacy field ignored by server RBAC (session-based captain auth is enforced)
+  token: z.string().min(1).optional(),
 });
 
 export const adminOverridePickSchema = z.object({

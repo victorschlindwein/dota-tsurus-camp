@@ -7,7 +7,7 @@ import { db, type DbExecutor } from "@/server/db/client";
 import { draftPicks, players, teams, tournaments } from "@/server/db/schema";
 import { requireAdmin } from "@/server/auth/admin";
 import { generateCaptainToken } from "@/server/auth/captain";
-import { tournamentEventBus } from "@/server/realtime/event-bus";
+import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
 import {
   getTournamentPlayersPublic,
   getTournamentTeamsPublic,
@@ -65,6 +65,7 @@ export type PlayerMutationResult =
       ok: false;
       code:
         | "UNAUTHORIZED"
+        | "FORBIDDEN"
         | "VALIDATION_ERROR"
         | "NOT_FOUND"
         | "INVALID_PHASE"
@@ -157,7 +158,7 @@ export async function createPlayerAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -262,7 +263,7 @@ export async function updatePlayerAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -357,7 +358,7 @@ export async function deletePlayerAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -370,6 +371,7 @@ export type CreateTeamResult =
       ok: false;
       code:
         | "UNAUTHORIZED"
+        | "FORBIDDEN"
         | "VALIDATION_ERROR"
         | "NOT_FOUND"
         | "INVALID_PHASE"
@@ -509,7 +511,7 @@ export async function createTeamAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -522,6 +524,7 @@ export type TeamMutationResult =
       ok: false;
       code:
         | "UNAUTHORIZED"
+        | "FORBIDDEN"
         | "VALIDATION_ERROR"
         | "NOT_FOUND"
         | "INVALID_PHASE"
@@ -644,7 +647,7 @@ export async function updateTeamAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -722,7 +725,7 @@ export async function deleteTeamAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -840,7 +843,7 @@ export async function assignCaptainAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -853,6 +856,7 @@ export type SetDraftOrdersResult =
       ok: false;
       code:
         | "UNAUTHORIZED"
+        | "FORBIDDEN"
         | "VALIDATION_ERROR"
         | "NOT_FOUND"
         | "INVALID_PHASE"
@@ -964,7 +968,7 @@ export async function setTeamDraftOrdersAction(
   );
 
   if (txResult.ok && emitted) {
-    tournamentEventBus.publish(parsed.data.tournamentId, emitted);
+    await publishTournamentEvent(parsed.data.tournamentId, emitted);
     revalidateRosterPaths(slug);
   }
 
@@ -975,7 +979,7 @@ export type RegenerateCaptainTokenResult =
   | { ok: true; teamId: string; captainToken: string }
   | {
       ok: false;
-      code: "UNAUTHORIZED" | "VALIDATION_ERROR" | "NOT_FOUND";
+      code: "UNAUTHORIZED" | "FORBIDDEN" | "VALIDATION_ERROR" | "NOT_FOUND";
       error: string;
     };
 
