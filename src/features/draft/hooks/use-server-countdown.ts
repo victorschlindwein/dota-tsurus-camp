@@ -14,9 +14,13 @@ export function useServerCountdown(
   draftSession: DraftSessionDTO | null,
   clockOffsetMs: number,
 ): UseServerCountdownResult {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [sample, setSample] = useState<{
+    turnEndsAt: number;
+    nowMs: number;
+  } | null>(null);
 
   const state = draftSession?.state ?? null;
+  const turnStartedAt = draftSession?.turnStartedAt ?? null;
   const turnEndsAt = draftSession?.turnEndsAt ?? null;
   const pausedRemainingMs = draftSession?.pausedRemainingMs ?? null;
 
@@ -25,11 +29,15 @@ export function useServerCountdown(
       return;
     }
 
-    const timer = setInterval(() => {
-      setNowMs(Date.now());
-    }, 125);
+    const tick = () => {
+      setSample({ turnEndsAt, nowMs: Date.now() });
+    };
+
+    const immediate = setTimeout(tick, 0);
+    const timer = setInterval(tick, 125);
 
     return () => {
+      clearTimeout(immediate);
       clearInterval(timer);
     };
   }, [state, turnEndsAt]);
@@ -54,7 +62,12 @@ export function useServerCountdown(
   }
 
   if (state === "ACTIVE" && turnEndsAt !== null) {
-    const serverNow = nowMs + clockOffsetMs;
+    const activeNowMs =
+      sample && sample.turnEndsAt === turnEndsAt ? sample.nowMs : null;
+    const serverNow =
+      activeNowMs !== null
+        ? activeNowMs + clockOffsetMs
+        : (turnStartedAt ?? turnEndsAt);
     const ms = Math.max(0, turnEndsAt - serverNow);
     const seconds = Math.ceil(ms / 1000);
     return {
