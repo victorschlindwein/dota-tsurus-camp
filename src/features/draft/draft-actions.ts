@@ -2,8 +2,8 @@
 
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
-import { db, sqlite } from "@/server/db/client";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { db } from "@/server/db/client";
 import {
   draftPicks,
   draftSessions,
@@ -73,14 +73,14 @@ export async function startDraftAction(
   let emitted: TournamentLiveEvent | null = null;
   let scheduledTurnEndsAt: number | null = null;
 
-  const txResult = sqlite
-    .transaction((): DraftControlResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<DraftControlResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
 
       if (!t) {
         return {
@@ -100,8 +100,12 @@ export async function startDraftAction(
         };
       }
 
-      const publicPlayers = getTournamentPlayersPublic(t.id);
-      const publicTeams = getTournamentTeamsPublic(t.id, publicPlayers);
+      const publicPlayers = await getTournamentPlayersPublic(t.id, tx);
+      const publicTeams = await getTournamentTeamsPublic(
+        t.id,
+        publicPlayers,
+        tx,
+      );
 
       const preconditions = validateDraftPreconditions({
         tournamentId: t.id,
@@ -113,47 +117,51 @@ export async function startDraftAction(
         return preconditions;
       }
 
-      const existingSession = db
+      const [existingSession] = await tx
         .select({ id: draftSessions.id })
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, t.id))
-        .get();
+        .limit(1);
 
       if (existingSession) {
-        db.delete(draftSessions)
-          .where(eq(draftSessions.id, existingSession.id))
-          .run();
+        await tx
+          .delete(draftSessions)
+          .where(eq(draftSessions.id, existingSession.id));
       }
 
       const firstTeam = preconditions.orderedTeams[0]!;
       const turnEndsAt = now + t.draftPickSeconds * 1000;
       scheduledTurnEndsAt = turnEndsAt;
 
-      db.insert(draftSessions)
-        .values({
-          id: crypto.randomUUID(),
-          tournamentId: t.id,
-          state: "ACTIVE",
-          totalTeams: preconditions.totalTeams,
-          totalRounds: TOTAL_DRAFT_ROUNDS,
-          currentPickIndex: 0,
-          currentRound: 1,
-          currentTeamId: firstTeam.id,
-          turnStartedAt: now,
-          turnEndsAt,
-          pausedRemainingMs: null,
-          eventSeq: 0,
-          updatedAt: now,
-        })
-        .run();
+      await tx.insert(draftSessions).values({
+        id: crypto.randomUUID(),
+        tournamentId: t.id,
+        state: "ACTIVE",
+        totalTeams: preconditions.totalTeams,
+        totalRounds: TOTAL_DRAFT_ROUNDS,
+        currentPickIndex: 0,
+        currentRound: 1,
+        currentTeamId: firstTeam.id,
+        turnStartedAt: now,
+        turnEndsAt,
+        pausedRemainingMs: null,
+        eventSeq: 0,
+        version: 1,
+        updatedAt: now,
+      });
 
-      db.update(tournaments)
+      await tx
+        .update(tournaments)
         .set({ status: "DRAFT_ACTIVE", updatedAt: now })
-        .where(eq(tournaments.id, t.id))
-        .run();
+        .where(eq(tournaments.id, t.id));
 
-      const sessionDto = getTournamentDraftSessionPublic(t.id, publicTeams)!;
-      emitted = recordTournamentEventInTx(
+      const sessionDto = (await getTournamentDraftSessionPublic(
+        t.id,
+        publicTeams,
+        tx,
+      ))!;
+      emitted = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "draft_state_changed",
@@ -164,8 +172,8 @@ export async function startDraftAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted && scheduledTurnEndsAt !== null) {
     draftWatchdog.schedule(parsed.data.tournamentId, 0, scheduledTurnEndsAt);
@@ -194,14 +202,14 @@ export async function pauseDraftAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): DraftControlResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<DraftControlResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -211,11 +219,12 @@ export async function pauseDraftAction(
       }
       slug = t.slug;
 
-      const session = db
+      const [session] = await tx
         .select()
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, t.id))
-        .get();
+        .for("update")
+        .limit(1);
       if (!session || session.state !== "ACTIVE") {
         return {
           ok: false,
@@ -225,19 +234,25 @@ export async function pauseDraftAction(
       }
 
       const remainingMs = Math.max(1000, (session.turnEndsAt ?? now) - now);
-      db.update(draftSessions)
+      await tx
+        .update(draftSessions)
         .set({
           state: "PAUSED",
           turnStartedAt: null,
           turnEndsAt: null,
           pausedRemainingMs: remainingMs,
+          version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
-        .where(eq(draftSessions.id, session.id))
-        .run();
+        .where(eq(draftSessions.id, session.id));
 
-      const sessionDto = getTournamentDraftSessionPublic(t.id)!;
-      emitted = recordTournamentEventInTx(
+      const sessionDto = (await getTournamentDraftSessionPublic(
+        t.id,
+        undefined,
+        tx,
+      ))!;
+      emitted = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "draft_state_changed",
@@ -248,8 +263,8 @@ export async function pauseDraftAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     draftWatchdog.cancel(parsed.data.tournamentId);
@@ -280,14 +295,14 @@ export async function resumeDraftAction(
   let scheduledPickIndex = 0;
   let scheduledTurnEndsAt = 0;
 
-  const txResult = sqlite
-    .transaction((): DraftControlResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<DraftControlResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -297,11 +312,12 @@ export async function resumeDraftAction(
       }
       slug = t.slug;
 
-      const session = db
+      const [session] = await tx
         .select()
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, t.id))
-        .get();
+        .for("update")
+        .limit(1);
       if (!session || session.state !== "PAUSED") {
         return {
           ok: false,
@@ -318,19 +334,25 @@ export async function resumeDraftAction(
       scheduledPickIndex = session.currentPickIndex;
       scheduledTurnEndsAt = turnEndsAt;
 
-      db.update(draftSessions)
+      await tx
+        .update(draftSessions)
         .set({
           state: "ACTIVE",
           turnStartedAt: now,
           turnEndsAt,
           pausedRemainingMs: null,
+          version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
-        .where(eq(draftSessions.id, session.id))
-        .run();
+        .where(eq(draftSessions.id, session.id));
 
-      const sessionDto = getTournamentDraftSessionPublic(t.id)!;
-      emitted = recordTournamentEventInTx(
+      const sessionDto = (await getTournamentDraftSessionPublic(
+        t.id,
+        undefined,
+        tx,
+      ))!;
+      emitted = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "draft_state_changed",
@@ -341,8 +363,8 @@ export async function resumeDraftAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     draftWatchdog.schedule(
@@ -369,7 +391,7 @@ export async function submitCaptainPickAction(
     };
   }
 
-  const team = db
+  const [team] = await db
     .select({
       id: teams.id,
       tournamentId: teams.tournamentId,
@@ -382,7 +404,7 @@ export async function submitCaptainPickAction(
         eq(teams.tournamentId, parsed.data.tournamentId),
       ),
     )
-    .get();
+    .limit(1);
 
   if (
     !team ||
@@ -395,7 +417,7 @@ export async function submitCaptainPickAction(
     };
   }
 
-  const outcome = executeAtomicDraftPick({
+  const outcome = await executeAtomicDraftPick({
     source: "CAPTAIN",
     tournamentId: parsed.data.tournamentId,
     teamId: parsed.data.teamId,
@@ -404,13 +426,13 @@ export async function submitCaptainPickAction(
 
   if (!outcome.executed) {
     if (outcome.code === "TURN_EXPIRED") {
-      const currentSession = db
+      const [currentSession] = await db
         .select({ currentPickIndex: draftSessions.currentPickIndex })
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (currentSession) {
-        draftWatchdog.executeAutoPickTimeout(
+        await draftWatchdog.executeAutoPickTimeout(
           parsed.data.tournamentId,
           currentSession.currentPickIndex,
         );
@@ -430,11 +452,11 @@ export async function submitCaptainPickAction(
     draftWatchdog.cancel(parsed.data.tournamentId);
   }
 
-  const t = db
+  const [t] = await db
     .select({ slug: tournaments.slug })
     .from(tournaments)
     .where(eq(tournaments.id, parsed.data.tournamentId))
-    .get();
+    .limit(1);
   if (t) {
     revalidateDraftAndTournamentPaths(t.slug);
   }
@@ -457,7 +479,7 @@ export async function adminOverridePickAction(
     };
   }
 
-  const outcome = executeAtomicDraftPick({
+  const outcome = await executeAtomicDraftPick({
     source: "ADMIN_OVERRIDE",
     tournamentId: parsed.data.tournamentId,
     playerId: parsed.data.playerId,
@@ -478,11 +500,11 @@ export async function adminOverridePickAction(
     draftWatchdog.cancel(parsed.data.tournamentId);
   }
 
-  const t = db
+  const [t] = await db
     .select({ slug: tournaments.slug })
     .from(tournaments)
     .where(eq(tournaments.id, parsed.data.tournamentId))
-    .get();
+    .limit(1);
   if (t) {
     revalidateDraftAndTournamentPaths(t.slug);
   }
@@ -508,14 +530,14 @@ export async function adminRevertLastPickAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): DraftControlResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<DraftControlResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -534,11 +556,12 @@ export async function adminRevertLastPickAction(
         };
       }
 
-      const session = db
+      const [session] = await tx
         .select()
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, t.id))
-        .get();
+        .for("update")
+        .limit(1);
       if (!session || session.currentPickIndex <= 0) {
         return {
           ok: false,
@@ -548,9 +571,9 @@ export async function adminRevertLastPickAction(
       }
 
       if (session.state === "COMPLETED" || t.status === "GROUP_STAGE") {
-        const existingGroupMatches = getTournamentMatchesPublic(t.id).filter(
-          (m) => m.stage === "GROUP_STAGE",
-        );
+        const existingGroupMatches = (
+          await getTournamentMatchesPublic(t.id, tx)
+        ).filter((m) => m.stage === "GROUP_STAGE");
         if (
           existingGroupMatches.some(
             (m) => m.status === "LIVE" || m.status === "FINISHED",
@@ -564,23 +587,23 @@ export async function adminRevertLastPickAction(
           };
         }
 
-        db.delete(matches)
+        await tx
+          .delete(matches)
           .where(
             and(
               eq(matches.tournamentId, t.id),
               eq(matches.stage, "GROUP_STAGE"),
             ),
-          )
-          .run();
+          );
 
-        db.update(tournaments)
+        await tx
+          .update(tournaments)
           .set({ status: "DRAFT_ACTIVE", updatedAt: now })
-          .where(eq(tournaments.id, t.id))
-          .run();
+          .where(eq(tournaments.id, t.id));
       }
 
       const targetPickIndex = session.currentPickIndex - 1;
-      const lastPick = db
+      const [lastPick] = await tx
         .select()
         .from(draftPicks)
         .where(
@@ -589,7 +612,7 @@ export async function adminRevertLastPickAction(
             eq(draftPicks.pickIndex, targetPickIndex),
           ),
         )
-        .get();
+        .limit(1);
 
       if (!lastPick) {
         return {
@@ -599,19 +622,20 @@ export async function adminRevertLastPickAction(
         };
       }
 
-      db.delete(draftPicks).where(eq(draftPicks.id, lastPick.id)).run();
+      await tx.delete(draftPicks).where(eq(draftPicks.id, lastPick.id));
 
-      db.update(players)
+      await tx
+        .update(players)
         .set({
           status: "AVAILABLE",
           teamId: null,
           draftSlot: null,
         })
-        .where(eq(players.id, lastPick.playerId))
-        .run();
+        .where(eq(players.id, lastPick.playerId));
 
       const turn = resolveSnakeTurn(targetPickIndex, session.totalTeams);
-      db.update(draftSessions)
+      await tx
+        .update(draftSessions)
         .set({
           state: "PAUSED",
           currentPickIndex: targetPickIndex,
@@ -620,24 +644,26 @@ export async function adminRevertLastPickAction(
           turnStartedAt: null,
           turnEndsAt: null,
           pausedRemainingMs: t.draftPickSeconds * 1000,
+          version: sql`${draftSessions.version} + 1`,
           updatedAt: now,
         })
-        .where(eq(draftSessions.id, session.id))
-        .run();
+        .where(eq(draftSessions.id, session.id));
 
-      const allPlayers = getTournamentPlayersPublic(t.id);
-      const updatedTeams = getTournamentTeamsPublic(t.id, allPlayers);
+      const allPlayers = await getTournamentPlayersPublic(t.id, tx);
+      const updatedTeams = await getTournamentTeamsPublic(t.id, allPlayers, tx);
       const availablePool = allPlayers.filter(
         (p) => p.status === "AVAILABLE" && !p.isCaptain && p.teamId === null,
       );
-      const updatedSession = getTournamentDraftSessionPublic(
+      const updatedSession = (await getTournamentDraftSessionPublic(
         t.id,
         updatedTeams,
-      )!;
-      const updatedPicks = getTournamentDraftPicksPublic(t.id);
-      const updatedMatches = getTournamentMatchesPublic(t.id);
+        tx,
+      ))!;
+      const updatedPicks = await getTournamentDraftPicksPublic(t.id, tx);
+      const updatedMatches = await getTournamentMatchesPublic(t.id, tx);
 
-      emitted = recordTournamentEventInTx(
+      emitted = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "draft_corrected",
@@ -652,8 +678,8 @@ export async function adminRevertLastPickAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     draftWatchdog.cancel(parsed.data.tournamentId);
@@ -682,14 +708,14 @@ export async function adminReplacePickAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): DraftControlResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<DraftControlResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -699,11 +725,12 @@ export async function adminReplacePickAction(
       }
       slug = t.slug;
 
-      const session = db
+      const [session] = await tx
         .select()
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, t.id))
-        .get();
+        .for("update")
+        .limit(1);
       if (!session) {
         return {
           ok: false,
@@ -712,7 +739,7 @@ export async function adminReplacePickAction(
         };
       }
 
-      const pick = db
+      const [pick] = await tx
         .select()
         .from(draftPicks)
         .where(
@@ -721,7 +748,7 @@ export async function adminReplacePickAction(
             eq(draftPicks.pickIndex, parsed.data.pickIndex),
           ),
         )
-        .get();
+        .limit(1);
       if (!pick) {
         return {
           ok: false,
@@ -734,7 +761,7 @@ export async function adminReplacePickAction(
         return { ok: true };
       }
 
-      const newPlayer = db
+      const [newPlayer] = await tx
         .select()
         .from(players)
         .where(
@@ -742,11 +769,11 @@ export async function adminReplacePickAction(
             eq(players.id, parsed.data.newPlayerId),
             eq(players.tournamentId, t.id),
             eq(players.status, "AVAILABLE"),
-            eq(players.isCaptain, 0),
+            eq(players.isCaptain, false),
             isNull(players.teamId),
           ),
         )
-        .get();
+        .limit(1);
 
       if (!newPlayer) {
         return {
@@ -759,46 +786,48 @@ export async function adminReplacePickAction(
       const turn = resolveSnakeTurn(pick.pickIndex, session.totalTeams);
 
       // Release old player first so unique(team_id, draft_slot) stays satisfied
-      db.update(players)
+      await tx
+        .update(players)
         .set({
           status: "AVAILABLE",
           teamId: null,
           draftSlot: null,
         })
-        .where(eq(players.id, pick.playerId))
-        .run();
+        .where(eq(players.id, pick.playerId));
 
-      db.update(players)
+      await tx
+        .update(players)
         .set({
           status: "DRAFTED",
           teamId: pick.teamId,
           draftSlot: turn.targetRosterSlot,
         })
-        .where(eq(players.id, newPlayer.id))
-        .run();
+        .where(eq(players.id, newPlayer.id));
 
-      db.update(draftPicks)
+      await tx
+        .update(draftPicks)
         .set({
           playerId: newPlayer.id,
           pickSource: "ADMIN_OVERRIDE",
           pickedAt: now,
         })
-        .where(eq(draftPicks.id, pick.id))
-        .run();
+        .where(eq(draftPicks.id, pick.id));
 
-      const allPlayers = getTournamentPlayersPublic(t.id);
-      const updatedTeams = getTournamentTeamsPublic(t.id, allPlayers);
+      const allPlayers = await getTournamentPlayersPublic(t.id, tx);
+      const updatedTeams = await getTournamentTeamsPublic(t.id, allPlayers, tx);
       const availablePool = allPlayers.filter(
         (p) => p.status === "AVAILABLE" && !p.isCaptain && p.teamId === null,
       );
-      const updatedSession = getTournamentDraftSessionPublic(
+      const updatedSession = (await getTournamentDraftSessionPublic(
         t.id,
         updatedTeams,
-      )!;
-      const updatedPicks = getTournamentDraftPicksPublic(t.id);
-      const updatedMatches = getTournamentMatchesPublic(t.id);
+        tx,
+      ))!;
+      const updatedPicks = await getTournamentDraftPicksPublic(t.id, tx);
+      const updatedMatches = await getTournamentMatchesPublic(t.id, tx);
 
-      emitted = recordTournamentEventInTx(
+      emitted = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "draft_corrected",
@@ -813,8 +842,8 @@ export async function adminReplacePickAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -848,14 +877,14 @@ export async function adminSetDraftStateAction(
       turnEndsAt: 0,
     };
 
-  const txResult = sqlite
-    .transaction((): DraftControlResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<DraftControlResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -865,11 +894,12 @@ export async function adminSetDraftStateAction(
       }
       slug = t.slug;
 
-      const session = db
+      const [session] = await tx
         .select()
         .from(draftSessions)
         .where(eq(draftSessions.tournamentId, t.id))
-        .get();
+        .for("update")
+        .limit(1);
       if (
         !session ||
         (session.state !== "ACTIVE" && session.state !== "PAUSED")
@@ -897,37 +927,44 @@ export async function adminSetDraftStateAction(
 
       if (targetState === "ACTIVE") {
         const turnEndsAt = now + remainingMs;
-        db.update(draftSessions)
+        await tx
+          .update(draftSessions)
           .set({
             state: "ACTIVE",
             turnStartedAt: now,
             turnEndsAt,
             pausedRemainingMs: null,
+            version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
-          .where(eq(draftSessions.id, session.id))
-          .run();
+          .where(eq(draftSessions.id, session.id));
         nextWatchdog = {
           active: true,
           pickIndex: session.currentPickIndex,
           turnEndsAt,
         };
       } else {
-        db.update(draftSessions)
+        await tx
+          .update(draftSessions)
           .set({
             state: "PAUSED",
             turnStartedAt: null,
             turnEndsAt: null,
             pausedRemainingMs: remainingMs,
+            version: sql`${draftSessions.version} + 1`,
             updatedAt: now,
           })
-          .where(eq(draftSessions.id, session.id))
-          .run();
+          .where(eq(draftSessions.id, session.id));
         nextWatchdog = { active: false, pickIndex: 0, turnEndsAt: 0 };
       }
 
-      const updatedSession = getTournamentDraftSessionPublic(t.id)!;
-      emitted = recordTournamentEventInTx(
+      const updatedSession = (await getTournamentDraftSessionPublic(
+        t.id,
+        undefined,
+        tx,
+      ))!;
+      emitted = await recordTournamentEventInTx(
+        tx,
         t.id,
         {
           type: "draft_state_changed",
@@ -938,8 +975,8 @@ export async function adminSetDraftStateAction(
       );
 
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     if (nextWatchdog.active) {

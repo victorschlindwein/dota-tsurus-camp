@@ -9,13 +9,17 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --test src/features/**/*.test.ts",
-    "db:seed": "node src/server/db/seed.ts",
-    "db:push": "drizzle-kit push",
+    "db:generate": "node --env-file-if-exists=.env.local ./node_modules/drizzle-kit/bin.cjs generate",
+    "db:migrate": "node --env-file-if-exists=.env.local ./node_modules/drizzle-kit/bin.cjs migrate",
+    "db:push": "node --env-file-if-exists=.env.local ./node_modules/drizzle-kit/bin.cjs push",
+    "db:seed": "node --env-file-if-exists=.env.local src/server/db/seed.ts",
     "typecheck": "tsc --noEmit",
     "prepare": "husky"
   },
   "dependencies": {
-    "better-sqlite3": "^13.2.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "@upstash/qstash": "^2.13.0",
+    "@upstash/redis": "^1.41.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.84.0",
@@ -28,7 +32,6 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

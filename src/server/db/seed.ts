@@ -2,10 +2,11 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
-import { db, sqlite } from "./client.ts";
-import { players, teams, tournaments } from "./schema.ts";
+import { db, getPool, type DbTransaction } from "./client.ts";
+import { players, teams, tournaments, users } from "./schema.ts";
+import { hashPassword } from "../auth/password.ts";
 import { normalizePlayerRoles } from "../../lib/utils.ts";
-import type { PlayerRole } from "../../types/domain.ts";
+import type { PlayerRole, UserRole } from "../../types/domain.ts";
 
 export interface SeedOptions {
   teamCount?: number;
@@ -17,14 +18,16 @@ export interface SeedOptions {
 
 export interface SeedResult {
   created: boolean;
+  adminCreated: boolean;
+  adminUsername: string;
   tournamentId: string;
   slug: string;
   teamCount: number;
   playerCount: number;
-  captainLinks: Array<{
+  captainAccounts: Array<{
     teamTag: string;
     captainNickname: string;
-    token: string;
+    username: string;
   }>;
 }
 
@@ -286,7 +289,84 @@ function sha256(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-export function seedDatabase(options: SeedOptions = {}): SeedResult {
+function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, "_");
+}
+
+function resolveAdminCredentials(): { username: string; password: string } {
+  const username = normalizeUsername(
+    process.env.SEED_ADMIN_USERNAME?.trim() || "admin",
+  );
+  const configuredPassword = process.env.SEED_ADMIN_PASSWORD?.trim();
+  if (configuredPassword && configuredPassword.length >= 6) {
+    return { username, password: configuredPassword };
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SEED_ADMIN_PASSWORD (min 6 chars) must be set when running seed in production.",
+    );
+  }
+  return { username, password: "tsurus-dev-admin-password" };
+}
+
+function resolveDefaultParticipantPassword(): string {
+  if (process.env.NODE_ENV === "production") {
+    return crypto.randomBytes(16).toString("base64url");
+  }
+  return "tsurus-dev-123";
+}
+
+async function ensureUserInTx(
+  tx: DbTransaction,
+  params: {
+    username: string;
+    password: string;
+    role: UserRole;
+    displayName: string;
+    mustChangePassword: boolean;
+    now: number;
+  },
+): Promise<{ id: string; created: boolean }> {
+  const normalized = normalizeUsername(params.username);
+  const inserted = await tx
+    .insert(users)
+    .values({
+      id: crypto.randomUUID(),
+      username: normalized,
+      passwordHash: hashPassword(params.password),
+      role: params.role,
+      displayName: params.displayName,
+      isActive: true,
+      mustChangePassword: params.mustChangePassword,
+      createdAt: params.now,
+      updatedAt: params.now,
+    })
+    .onConflictDoNothing({ target: users.username })
+    .returning({ id: users.id });
+
+  if (inserted[0]) {
+    return { id: inserted[0].id, created: true };
+  }
+
+  const [existing] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.username, normalized))
+    .limit(1);
+
+  if (!existing) {
+    throw new Error(`Failed to resolve user '${normalized}' during seed.`);
+  }
+
+  return { id: existing.id, created: false };
+}
+
+export async function seedDatabase(
+  options: SeedOptions = {},
+): Promise<SeedResult> {
   const teamCount = options.teamCount ?? 6;
   if (!Number.isInteger(teamCount) || teamCount < 4) {
     throw new Error(`teamCount must be an integer >= 4 (got ${teamCount})`);
@@ -295,44 +375,56 @@ export function seedDatabase(options: SeedOptions = {}): SeedResult {
   const slug = options.slug ?? "tsurus-cup-01";
   const name = options.name ?? "Tsurus Brusque Cup #01";
   const draftPickSeconds = options.draftPickSeconds ?? 60;
+  const adminCreds = resolveAdminCredentials();
+  const participantPassword = resolveDefaultParticipantPassword();
+  const now = Date.now();
 
-  const existing = db
-    .select({ id: tournaments.id, slug: tournaments.slug })
-    .from(tournaments)
-    .where(eq(tournaments.slug, slug))
-    .get();
+  return db.transaction(async (tx): Promise<SeedResult> => {
+    const adminUser = await ensureUserInTx(tx, {
+      username: adminCreds.username,
+      password: adminCreds.password,
+      role: "ADMIN",
+      displayName: "Administrador Tsurus",
+      mustChangePassword: false,
+      now,
+    });
 
-  if (existing && !options.resetIfExists) {
-    const existingTeams = db
-      .select({ id: teams.id })
-      .from(teams)
-      .where(eq(teams.tournamentId, existing.id))
-      .all();
-    const existingPlayers = db
-      .select({ id: players.id })
-      .from(players)
-      .where(eq(players.tournamentId, existing.id))
-      .all();
+    const [existing] = await tx
+      .select({ id: tournaments.id, slug: tournaments.slug })
+      .from(tournaments)
+      .where(eq(tournaments.slug, slug))
+      .limit(1);
 
-    return {
-      created: false,
-      tournamentId: existing.id,
-      slug: existing.slug,
-      teamCount: existingTeams.length,
-      playerCount: existingPlayers.length,
-      captainLinks: [],
-    };
-  }
+    if (existing && !options.resetIfExists) {
+      const existingTeams = await tx
+        .select({ id: teams.id })
+        .from(teams)
+        .where(eq(teams.tournamentId, existing.id));
+      const existingPlayers = await tx
+        .select({ id: players.id })
+        .from(players)
+        .where(eq(players.tournamentId, existing.id));
 
-  const runSeedTx = sqlite.transaction(() => {
-    if (existing && options.resetIfExists) {
-      db.delete(tournaments).where(eq(tournaments.id, existing.id)).run();
+      return {
+        created: false,
+        adminCreated: adminUser.created,
+        adminUsername: adminCreds.username,
+        tournamentId: existing.id,
+        slug: existing.slug,
+        teamCount: existingTeams.length,
+        playerCount: existingPlayers.length,
+        captainAccounts: [],
+      };
     }
 
-    const now = Date.now();
+    if (existing && options.resetIfExists) {
+      await tx.delete(tournaments).where(eq(tournaments.id, existing.id));
+    }
+
     const tournamentId = crypto.randomUUID();
 
-    db.insert(tournaments)
+    await tx
+      .insert(tournaments)
       .values({
         id: tournamentId,
         slug,
@@ -347,14 +439,14 @@ export function seedDatabase(options: SeedOptions = {}): SeedResult {
         createdAt: now,
         updatedAt: now,
       })
-      .run();
+      .onConflictDoNothing({ target: tournaments.slug });
 
-    const captainLinks: SeedResult["captainLinks"] = [];
+    const captainAccounts: SeedResult["captainAccounts"] = [];
 
     for (let i = 0; i < teamCount; i++) {
       const tpl = DEFAULT_TEAM_TEMPLATES[i];
       const teamId = crypto.randomUUID();
-      const captainId = crypto.randomUUID();
+      const captainPlayerId = crypto.randomUUID();
       const teamName = tpl ? tpl.name : `Tsurus Squad ${i + 1}`;
       const teamTag = tpl ? tpl.tag : `TS${i + 1}`;
       const captainNickname = tpl ? tpl.captain : `Capitao${i + 1}`;
@@ -366,41 +458,51 @@ export function seedDatabase(options: SeedOptions = {}): SeedResult {
       const captainMmr = tpl ? tpl.mmr : 4500 + i * 150;
       const captainRank = tpl ? tpl.rankLabel : "Ancient III";
 
-      const token = `cap-${slug}-${i + 1}`;
-      const tokenHash = sha256(token);
+      const captainUsername = normalizeUsername(`captain_${teamTag}`);
+      const captainUser = await ensureUserInTx(tx, {
+        username: captainUsername,
+        password: participantPassword,
+        role: "CAPTAIN",
+        displayName: captainNickname,
+        mustChangePassword: false,
+        now,
+      });
 
-      db.insert(teams)
-        .values({
-          id: teamId,
-          tournamentId,
-          name: teamName,
-          tag: teamTag,
-          draftOrder: i + 1,
-          captainPlayerId: captainId,
-          captainTokenHash: tokenHash,
-          seed: null,
-          createdAt: now,
-        })
-        .run();
+      const legacyToken = `cap-${slug}-${i + 1}`;
 
-      db.insert(players)
-        .values({
-          id: captainId,
-          tournamentId,
-          nickname: captainNickname,
-          mmr: captainMmr,
-          rankLabel: captainRank,
-          rolesJson: JSON.stringify(captainRoles),
-          status: "DRAFTED",
-          teamId,
-          isCaptain: 1,
-          draftSlot: 1,
-          role: "CAPTAIN",
-          createdAt: now,
-        })
-        .run();
+      await tx.insert(teams).values({
+        id: teamId,
+        tournamentId,
+        name: teamName,
+        tag: teamTag,
+        draftOrder: i + 1,
+        captainPlayerId,
+        captainUserId: captainUser.id,
+        captainTokenHash: sha256(legacyToken),
+        seed: null,
+        createdAt: now,
+      });
 
-      captainLinks.push({ teamTag, captainNickname, token });
+      await tx.insert(players).values({
+        id: captainPlayerId,
+        tournamentId,
+        userId: captainUser.id,
+        nickname: captainNickname,
+        mmr: captainMmr,
+        rankLabel: captainRank,
+        roles: captainRoles,
+        status: "DRAFTED",
+        teamId,
+        isCaptain: true,
+        draftSlot: 1,
+        createdAt: now,
+      });
+
+      captainAccounts.push({
+        teamTag,
+        captainNickname,
+        username: captainUsername,
+      });
     }
 
     const desiredPoolCount = Math.max(30, teamCount * 4 + 6);
@@ -419,35 +521,43 @@ export function seedDatabase(options: SeedOptions = {}): SeedResult {
       const mmr = base ? base.mmr : i % 3 === 0 ? null : 3800 + i * 85;
       const rankLabel = base ? base.rankLabel : i % 4 === 0 ? null : "Legend V";
 
-      db.insert(players)
-        .values({
-          id: crypto.randomUUID(),
-          tournamentId,
-          nickname,
-          mmr,
-          rankLabel,
-          rolesJson: JSON.stringify(playerRoles),
-          status: "AVAILABLE",
-          teamId: null,
-          isCaptain: 0,
-          draftSlot: null,
-          role: "MEMBER",
-          createdAt: now,
-        })
-        .run();
+      const memberUsername = normalizeUsername(`member_${nickname}`);
+      const memberUser = await ensureUserInTx(tx, {
+        username: memberUsername,
+        password: participantPassword,
+        role: "MEMBER",
+        displayName: nickname,
+        mustChangePassword: false,
+        now,
+      });
+
+      await tx.insert(players).values({
+        id: crypto.randomUUID(),
+        tournamentId,
+        userId: memberUser.id,
+        nickname,
+        mmr,
+        rankLabel,
+        roles: playerRoles,
+        status: "AVAILABLE",
+        teamId: null,
+        isCaptain: false,
+        draftSlot: null,
+        createdAt: now,
+      });
     }
 
     return {
       created: true,
+      adminCreated: adminUser.created,
+      adminUsername: adminCreds.username,
       tournamentId,
       slug,
       teamCount,
       playerCount: teamCount + desiredPoolCount,
-      captainLinks,
+      captainAccounts,
     };
   });
-
-  return runSeedTx.immediate();
 }
 
 const executedDirectly =
@@ -471,18 +581,32 @@ if (executedDirectly) {
     }
   }
 
-  const result = seedDatabase({ teamCount, slug, resetIfExists });
-  console.log(
-    result.created
-      ? `[seed] Criado campeonato '${result.slug}' (${result.teamCount} times, ${result.playerCount} jogadores).`
-      : `[seed] Campeonato '${result.slug}' já existe (${result.teamCount} times, ${result.playerCount} jogadores). Nenhuma alteração aplicada.`,
-  );
-  if (result.captainLinks.length > 0) {
-    console.log("[seed] Links de capitães:");
-    for (const c of result.captainLinks) {
+  seedDatabase({ teamCount, slug, resetIfExists })
+    .then((result) => {
       console.log(
-        `  - [${c.teamTag}] ${c.captainNickname}: /t/${result.slug}/captain/${c.token}`,
+        result.adminCreated
+          ? `[seed] Usuário ADMIN '${result.adminUsername}' criado.`
+          : `[seed] Usuário ADMIN '${result.adminUsername}' já existe.`,
       );
-    }
-  }
+      console.log(
+        result.created
+          ? `[seed] Criado campeonato '${result.slug}' (${result.teamCount} times, ${result.playerCount} jogadores).`
+          : `[seed] Campeonato '${result.slug}' já existe (${result.teamCount} times, ${result.playerCount} jogadores). Nenhuma alteração aplicada.`,
+      );
+      if (result.captainAccounts.length > 0) {
+        console.log("[seed] Contas de capitães criadas/vinculadas:");
+        for (const c of result.captainAccounts) {
+          console.log(
+            `  - [${c.teamTag}] ${c.captainNickname}: username=${c.username}`,
+          );
+        }
+      }
+    })
+    .catch((err) => {
+      console.error("[seed] Falha ao executar seed:", err);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await getPool().end();
+    });
 }

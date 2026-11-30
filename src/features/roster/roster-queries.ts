@@ -10,8 +10,8 @@ export async function getTournamentRosterData(tournamentId: string): Promise<{
   players: PlayerDTO[];
   availablePool: PlayerDTO[];
 }> {
-  const players = getTournamentPlayersPublic(tournamentId);
-  const teams = getTournamentTeamsPublic(tournamentId, players);
+  const players = await getTournamentPlayersPublic(tournamentId);
+  const teams = await getTournamentTeamsPublic(tournamentId, players);
   const availablePool = players.filter(
     (p) => p.status === "AVAILABLE" && !p.isCaptain && p.teamId === null,
   );

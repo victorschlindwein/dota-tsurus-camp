@@ -1,6 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import { getCurrentSession } from "@/server/auth/session";
 
 export const ADMIN_SESSION_COOKIE_NAME = "tsurus_admin_session";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -107,6 +108,10 @@ export async function clearAdminSessionCookie(): Promise<void> {
 }
 
 export async function isAdminAuthenticated(): Promise<boolean> {
+  const session = await getCurrentSession();
+  if (session?.role === "ADMIN") {
+    return true;
+  }
   const cookieStore = await cookies();
   const token = cookieStore.get(ADMIN_SESSION_COOKIE_NAME)?.value;
   return verifyAdminSessionToken(token);

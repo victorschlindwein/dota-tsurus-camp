@@ -23,11 +23,11 @@ export async function GET(
 ) {
   const { slug } = await context.params;
 
-  const tournament = db
+  const [tournament] = await db
     .select({ id: tournaments.id, slug: tournaments.slug })
     .from(tournaments)
     .where(eq(tournaments.slug, slug))
-    .get();
+    .limit(1);
 
   if (!tournament) {
     return new Response(
@@ -53,7 +53,7 @@ export async function GET(
   let closed = false;
 
   const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
+    async start(controller) {
       const cleanup = () => {
         if (closed) return;
         closed = true;
@@ -97,7 +97,7 @@ export async function GET(
         sendRaw(encodeSSEEvent(event));
       });
 
-      const latestSeq = getLatestEventSeq(tournament.id);
+      const latestSeq = await getLatestEventSeq(tournament.id);
       let usedIncrementalResync = false;
 
       if (parsedLastSeq !== null && parsedLastSeq <= latestSeq) {
@@ -113,10 +113,10 @@ export async function GET(
             }),
           );
         } else {
-          const missedRows = db
+          const missedRows = await db
             .select({
               seq: tournamentEvents.seq,
-              payloadJson: tournamentEvents.payloadJson,
+              payload: tournamentEvents.payload,
             })
             .from(tournamentEvents)
             .where(
@@ -125,8 +125,7 @@ export async function GET(
                 gt(tournamentEvents.seq, parsedLastSeq),
               ),
             )
-            .orderBy(asc(tournamentEvents.seq))
-            .all();
+            .orderBy(asc(tournamentEvents.seq));
 
           if (
             missedRows.length > 0 &&
@@ -134,25 +133,17 @@ export async function GET(
           ) {
             usedIncrementalResync = true;
             for (const row of missedRows) {
-              try {
-                const parsed = JSON.parse(
-                  row.payloadJson,
-                ) as TournamentLiveEvent;
-                sendRaw(encodeSSEEvent(parsed));
-                lastSentSeq = row.seq;
-              } catch {
-                usedIncrementalResync = false;
-                break;
-              }
+              sendRaw(encodeSSEEvent(row.payload));
+              lastSentSeq = row.seq;
             }
           }
         }
       }
 
       if (!usedIncrementalResync) {
-        const snapshot = buildTournamentSnapshotById(tournament.id);
+        const snapshot = await buildTournamentSnapshotById(tournament.id);
         if (snapshot) {
-          const snapshotSeq = getLatestEventSeq(tournament.id);
+          const snapshotSeq = await getLatestEventSeq(tournament.id);
           lastSentSeq = snapshotSeq;
           sendRaw(
             encodeSSEEvent({

@@ -1,14 +1,15 @@
+import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { sqlite } from "@/server/db/client";
+import { db } from "@/server/db/client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const row = sqlite.prepare("SELECT 1 as ok").get() as
-      { ok: number } | undefined;
-    if (!row || row.ok !== 1) {
+    const result = await db.execute(sql`SELECT 1 as ok`);
+    const row = result.rows[0] as { ok?: number } | undefined;
+    if (!row || Number(row.ok) !== 1) {
       return NextResponse.json(
         { ok: false, db: "error", serverTime: Date.now() },
         { status: 500 },

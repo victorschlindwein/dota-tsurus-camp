@@ -1,33 +1,105 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   check,
   index,
   integer,
-  sqliteTable,
+  jsonb,
+  pgEnum,
+  pgTable,
+  serial,
   text,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
+import type { PlayerRole } from "../../types/domain.ts";
+import type { TournamentLiveEvent } from "../../types/realtime.ts";
 
-export const tournaments = sqliteTable(
+export const tournamentStatusEnum = pgEnum("tournament_status", [
+  "DRAFT_PENDING",
+  "DRAFT_ACTIVE",
+  "GROUP_STAGE",
+  "PLAYOFFS",
+  "FINISHED",
+]);
+
+export const tournamentStructureEnum = pgEnum("tournament_structure", [
+  "ROUND_ROBIN_TO_ASYMMETRIC_DOUBLE_ELIM",
+]);
+
+export const playerStatusEnum = pgEnum("player_status", [
+  "AVAILABLE",
+  "DRAFTED",
+]);
+
+export const userRoleEnum = pgEnum("user_role", ["ADMIN", "CAPTAIN", "MEMBER"]);
+
+export const draftSessionStateEnum = pgEnum("draft_session_state", [
+  "PENDING",
+  "ACTIVE",
+  "PAUSED",
+  "COMPLETED",
+]);
+
+export const pickSourceEnum = pgEnum("pick_source", [
+  "CAPTAIN",
+  "AUTO_TIMEOUT",
+  "ADMIN_OVERRIDE",
+]);
+
+export const matchStageEnum = pgEnum("match_stage", [
+  "GROUP_STAGE",
+  "UPPER_BRACKET",
+  "LOWER_BRACKET",
+  "GRAND_FINAL",
+]);
+
+export const matchStatusEnum = pgEnum("match_status", [
+  "PENDING",
+  "READY",
+  "LIVE",
+  "FINISHED",
+]);
+
+export const bracketSlotSideEnum = pgEnum("bracket_slot_side", ["A", "B"]);
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  role: userRoleEnum("role").notNull().default("MEMBER"),
+  displayName: text("display_name").notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+});
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("idx_sessions_user_id").on(table.userId),
+    index("idx_sessions_expires_at").on(table.expiresAt),
+  ],
+);
+
+export const tournaments = pgTable(
   "tournaments",
   {
     id: text("id").primaryKey(),
     slug: text("slug").notNull().unique(),
     name: text("name").notNull(),
-    status: text("status", {
-      enum: [
-        "DRAFT_PENDING",
-        "DRAFT_ACTIVE",
-        "GROUP_STAGE",
-        "PLAYOFFS",
-        "FINISHED",
-      ],
-    })
-      .notNull()
-      .default("DRAFT_PENDING"),
-    structure: text("structure", {
-      enum: ["ROUND_ROBIN_TO_ASYMMETRIC_DOUBLE_ELIM"],
-    })
+    status: tournamentStatusEnum("status").notNull().default("DRAFT_PENDING"),
+    structure: tournamentStructureEnum("structure")
       .notNull()
       .default("ROUND_ROBIN_TO_ASYMMETRIC_DOUBLE_ELIM"),
     draftPickSeconds: integer("draft_pick_seconds").notNull().default(60),
@@ -35,14 +107,10 @@ export const tournaments = sqliteTable(
     playoffBestOf: integer("playoff_best_of").notNull().default(3),
     grandFinalBestOf: integer("grand_final_best_of").notNull().default(3),
     version: integer("version").notNull().default(1),
-    createdAt: integer("created_at").notNull(),
-    updatedAt: integer("updated_at").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
-    check(
-      "chk_tournaments_status",
-      sql`${table.status} IN ('DRAFT_PENDING','DRAFT_ACTIVE','GROUP_STAGE','PLAYOFFS','FINISHED')`,
-    ),
     check(
       "chk_tournaments_draft_pick_seconds",
       sql`${table.draftPickSeconds} >= 5`,
@@ -62,7 +130,7 @@ export const tournaments = sqliteTable(
   ],
 );
 
-export const teams = sqliteTable(
+export const teams = pgTable(
   "teams",
   {
     id: text("id").primaryKey(),
@@ -73,9 +141,13 @@ export const teams = sqliteTable(
     tag: text("tag").notNull(),
     draftOrder: integer("draft_order"),
     captainPlayerId: text("captain_player_id"),
-    captainTokenHash: text("captain_token_hash").notNull().unique(),
+    captainUserId: text("captain_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    // Nullable legacy column kept temporarily for smooth Wave 1->2/3 transition
+    captainTokenHash: text("captain_token_hash"),
     seed: integer("seed"),
-    createdAt: integer("created_at").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
     uniqueIndex("uq_teams_tournament_name").on(table.tournamentId, table.name),
@@ -88,35 +160,34 @@ export const teams = sqliteTable(
       table.tournamentId,
       table.captainPlayerId,
     ),
+    uniqueIndex("uq_teams_tournament_captain_user").on(
+      table.tournamentId,
+      table.captainUserId,
+    ),
   ],
 );
 
-export const players = sqliteTable(
+export const players = pgTable(
   "players",
   {
     id: text("id").primaryKey(),
     tournamentId: text("tournament_id")
       .notNull()
       .references(() => tournaments.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     nickname: text("nickname").notNull(),
     mmr: integer("mmr"),
     rankLabel: text("rank_label"),
-    rolesJson: text("roles_json").notNull(),
-    status: text("status", { enum: ["AVAILABLE", "DRAFTED"] })
-      .notNull()
-      .default("AVAILABLE"),
+    roles: jsonb("roles").$type<PlayerRole[]>().notNull(),
+    status: playerStatusEnum("status").notNull().default("AVAILABLE"),
     teamId: text("team_id").references(() => teams.id, {
       onDelete: "set null",
     }),
-    isCaptain: integer("is_captain").notNull().default(0),
+    isCaptain: boolean("is_captain").notNull().default(false),
     draftSlot: integer("draft_slot"),
-    // Reserved for Spec 02 individual authentication; never exposed in public DTOs or SSE
-    username: text("username").unique(),
-    passwordHash: text("password_hash"),
-    role: text("role", { enum: ["ADMIN", "CAPTAIN", "MEMBER"] })
-      .notNull()
-      .default("MEMBER"),
-    createdAt: integer("created_at").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
     uniqueIndex("uq_players_tournament_nickname").on(
@@ -124,29 +195,24 @@ export const players = sqliteTable(
       table.nickname,
     ),
     uniqueIndex("uq_players_team_slot").on(table.teamId, table.draftSlot),
+    uniqueIndex("uq_players_tournament_user").on(
+      table.tournamentId,
+      table.userId,
+    ),
     index("idx_players_pool").on(table.tournamentId, table.status),
     check("chk_players_mmr", sql`${table.mmr} IS NULL OR ${table.mmr} >= 0`),
     check(
-      "chk_players_roles_json",
-      sql`json_valid(${table.rolesJson}) AND json_array_length(${table.rolesJson}) BETWEEN 1 AND 5`,
+      "chk_players_roles",
+      sql`jsonb_typeof(${table.roles}) = 'array' AND jsonb_array_length(${table.roles}) BETWEEN 1 AND 5`,
     ),
-    check(
-      "chk_players_status",
-      sql`${table.status} IN ('AVAILABLE','DRAFTED')`,
-    ),
-    check("chk_players_is_captain", sql`${table.isCaptain} IN (0, 1)`),
     check(
       "chk_players_draft_slot",
-      sql`${table.draftSlot} IS NULL OR (${table.draftSlot} >= 1 AND ${table.draftSlot} <= 5)`,
-    ),
-    check(
-      "chk_players_role",
-      sql`${table.role} IN ('ADMIN','CAPTAIN','MEMBER')`,
+      sql`${table.draftSlot} IS NULL OR (${table.draftSlot} BETWEEN 1 AND 5)`,
     ),
   ],
 );
 
-export const draftSessions = sqliteTable(
+export const draftSessions = pgTable(
   "draft_sessions",
   {
     id: text("id").primaryKey(),
@@ -154,30 +220,28 @@ export const draftSessions = sqliteTable(
       .notNull()
       .unique()
       .references(() => tournaments.id, { onDelete: "cascade" }),
-    state: text("state", { enum: ["PENDING", "ACTIVE", "PAUSED", "COMPLETED"] })
-      .notNull()
-      .default("PENDING"),
+    state: draftSessionStateEnum("state").notNull().default("PENDING"),
     totalTeams: integer("total_teams").notNull(),
     totalRounds: integer("total_rounds").notNull().default(4),
     currentPickIndex: integer("current_pick_index").notNull().default(0),
     currentRound: integer("current_round").notNull().default(1),
-    currentTeamId: text("current_team_id").references(() => teams.id),
-    turnStartedAt: integer("turn_started_at"),
-    turnEndsAt: integer("turn_ends_at"),
+    currentTeamId: text("current_team_id").references(() => teams.id, {
+      onDelete: "set null",
+    }),
+    turnStartedAt: bigint("turn_started_at", { mode: "number" }),
+    turnEndsAt: bigint("turn_ends_at", { mode: "number" }),
     pausedRemainingMs: integer("paused_remaining_ms"),
     eventSeq: integer("event_seq").notNull().default(0),
-    updatedAt: integer("updated_at").notNull(),
+    qstashScheduleMessageId: text("qstash_schedule_message_id"),
+    version: integer("version").notNull().default(1),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
-    check(
-      "chk_draft_sessions_state",
-      sql`${table.state} IN ('PENDING','ACTIVE','PAUSED','COMPLETED')`,
-    ),
     check("chk_draft_sessions_total_teams", sql`${table.totalTeams} >= 4`),
   ],
 );
 
-export const draftPicks = sqliteTable(
+export const draftPicks = pgTable(
   "draft_picks",
   {
     id: text("id").primaryKey(),
@@ -192,14 +256,12 @@ export const draftPicks = sqliteTable(
     pickInRound: integer("pick_in_round").notNull(),
     teamId: text("team_id")
       .notNull()
-      .references(() => teams.id),
+      .references(() => teams.id, { onDelete: "restrict" }),
     playerId: text("player_id")
       .notNull()
-      .references(() => players.id),
-    pickSource: text("pick_source", {
-      enum: ["CAPTAIN", "AUTO_TIMEOUT", "ADMIN_OVERRIDE"],
-    }).notNull(),
-    pickedAt: integer("picked_at").notNull(),
+      .references(() => players.id, { onDelete: "restrict" }),
+    pickSource: pickSourceEnum("pick_source").notNull(),
+    pickedAt: bigint("picked_at", { mode: "number" }).notNull(),
   },
   (table) => [
     uniqueIndex("uq_draft_picks_session_index").on(
@@ -214,45 +276,45 @@ export const draftPicks = sqliteTable(
       "chk_draft_picks_round_number",
       sql`${table.roundNumber} >= 1 AND ${table.roundNumber} <= 4`,
     ),
-    check(
-      "chk_draft_picks_source",
-      sql`${table.pickSource} IN ('CAPTAIN','AUTO_TIMEOUT','ADMIN_OVERRIDE')`,
-    ),
   ],
 );
 
-export const matches = sqliteTable(
+export const matches = pgTable(
   "matches",
   {
     id: text("id").primaryKey(),
     tournamentId: text("tournament_id")
       .notNull()
       .references(() => tournaments.id, { onDelete: "cascade" }),
-    stage: text("stage", {
-      enum: ["GROUP_STAGE", "UPPER_BRACKET", "LOWER_BRACKET", "GRAND_FINAL"],
-    }).notNull(),
+    stage: matchStageEnum("stage").notNull(),
     bracketSlot: text("bracket_slot"),
     roundNumber: integer("round_number").notNull(),
     matchOrder: integer("match_order").notNull(),
     bestOf: integer("best_of").notNull().default(1),
-    teamAId: text("team_a_id").references(() => teams.id),
-    teamBId: text("team_b_id").references(() => teams.id),
+    teamAId: text("team_a_id").references(() => teams.id, {
+      onDelete: "set null",
+    }),
+    teamBId: text("team_b_id").references(() => teams.id, {
+      onDelete: "set null",
+    }),
     scoreTeamA: integer("score_team_a").notNull().default(0),
     scoreTeamB: integer("score_team_b").notNull().default(0),
     killsTeamA: integer("kills_team_a").notNull().default(0),
     killsTeamB: integer("kills_team_b").notNull().default(0),
-    isWalkover: integer("is_walkover").notNull().default(0),
-    winnerTeamId: text("winner_team_id").references(() => teams.id),
-    loserTeamId: text("loser_team_id").references(() => teams.id),
-    status: text("status", { enum: ["PENDING", "READY", "LIVE", "FINISHED"] })
-      .notNull()
-      .default("PENDING"),
+    isWalkover: boolean("is_walkover").notNull().default(false),
+    winnerTeamId: text("winner_team_id").references(() => teams.id, {
+      onDelete: "set null",
+    }),
+    loserTeamId: text("loser_team_id").references(() => teams.id, {
+      onDelete: "set null",
+    }),
+    status: matchStatusEnum("status").notNull().default("PENDING"),
     nextWinnerMatchId: text("next_winner_match_id"),
-    nextWinnerSlot: text("next_winner_slot", { enum: ["A", "B"] }),
+    nextWinnerSlot: bracketSlotSideEnum("next_winner_slot"),
     nextLoserMatchId: text("next_loser_match_id"),
-    nextLoserSlot: text("next_loser_slot", { enum: ["A", "B"] }),
-    finishedAt: integer("finished_at"),
-    createdAt: integer("created_at").notNull(),
+    nextLoserSlot: bracketSlotSideEnum("next_loser_slot"),
+    finishedAt: bigint("finished_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
     uniqueIndex("uq_matches_tournament_slot").on(
@@ -265,46 +327,29 @@ export const matches = sqliteTable(
       table.roundNumber,
       table.matchOrder,
     ),
-    check(
-      "chk_matches_stage",
-      sql`${table.stage} IN ('GROUP_STAGE','UPPER_BRACKET','LOWER_BRACKET','GRAND_FINAL')`,
-    ),
     check("chk_matches_best_of", sql`${table.bestOf} IN (1, 2, 3, 5)`),
-    check("chk_matches_is_walkover", sql`${table.isWalkover} IN (0, 1)`),
-    check(
-      "chk_matches_status",
-      sql`${table.status} IN ('PENDING','READY','LIVE','FINISHED')`,
-    ),
-    check(
-      "chk_matches_next_winner_slot",
-      sql`${table.nextWinnerSlot} IS NULL OR ${table.nextWinnerSlot} IN ('A','B')`,
-    ),
-    check(
-      "chk_matches_next_loser_slot",
-      sql`${table.nextLoserSlot} IS NULL OR ${table.nextLoserSlot} IN ('A','B')`,
-    ),
     check(
       "chk_matches_distinct_teams",
       sql`${table.teamAId} IS NULL OR ${table.teamBId} IS NULL OR ${table.teamAId} != ${table.teamBId}`,
     ),
     check(
       "chk_matches_walkover_kills_zero",
-      sql`${table.isWalkover} = 0 OR (${table.killsTeamA} = 0 AND ${table.killsTeamB} = 0)`,
+      sql`${table.isWalkover} = false OR (${table.killsTeamA} = 0 AND ${table.killsTeamB} = 0)`,
     ),
   ],
 );
 
-export const tournamentEvents = sqliteTable(
+export const tournamentEvents = pgTable(
   "tournament_events",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     tournamentId: text("tournament_id")
       .notNull()
       .references(() => tournaments.id, { onDelete: "cascade" }),
     seq: integer("seq").notNull(),
     eventType: text("event_type").notNull(),
-    payloadJson: text("payload_json").notNull(),
-    createdAt: integer("created_at").notNull(),
+    payload: jsonb("payload").$type<TournamentLiveEvent>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
     uniqueIndex("uq_tournament_events_seq").on(table.tournamentId, table.seq),

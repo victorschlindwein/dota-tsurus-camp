@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
-import { db, sqlite } from "@/server/db/client";
+import { db, type DbExecutor } from "@/server/db/client";
 import { matches, tournaments } from "@/server/db/schema";
 import { requireAdmin } from "@/server/auth/admin";
 import { tournamentEventBus } from "@/server/realtime/event-bus";
@@ -41,20 +41,26 @@ export type MatchMutationResult =
       impactedBracketSlots?: string[];
     };
 
-function buildMatchUpdatedEventInTx(
+async function buildMatchUpdatedEventInTx(
+  executor: DbExecutor,
   tournamentId: string,
   updatedMatches: MatchDTO[],
   tournamentStatus: TournamentStatus,
   now: number,
-): TournamentLiveEvent {
-  const publicTeams = getTournamentTeamsPublic(tournamentId);
-  const allMatches = getTournamentMatchesPublic(tournamentId);
+): Promise<TournamentLiveEvent> {
+  const publicTeams = await getTournamentTeamsPublic(
+    tournamentId,
+    undefined,
+    executor,
+  );
+  const allMatches = await getTournamentMatchesPublic(tournamentId, executor);
   const { standings, hasUnresolvedTie } = computeGroupStandings(
     publicTeams.map((tm) => ({ id: tm.id, name: tm.name, tag: tm.tag })),
     allMatches,
   );
 
   return recordTournamentEventInTx(
+    executor,
     tournamentId,
     {
       type: "match_updated",
@@ -85,14 +91,14 @@ export async function setMatchLiveAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): MatchMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<MatchMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -102,7 +108,7 @@ export async function setMatchLiveAction(
       }
       slug = t.slug;
 
-      const matchRow = db
+      const [matchRow] = await tx
         .select()
         .from(matches)
         .where(
@@ -111,7 +117,7 @@ export async function setMatchLiveAction(
             eq(matches.tournamentId, t.id),
           ),
         )
-        .get();
+        .limit(1);
 
       if (!matchRow) {
         return {
@@ -139,23 +145,24 @@ export async function setMatchLiveAction(
       }
 
       const nextStatus = parsed.data.isLive ? "LIVE" : "READY";
-      db.update(matches)
+      await tx
+        .update(matches)
         .set({ status: nextStatus })
-        .where(eq(matches.id, matchRow.id))
-        .run();
+        .where(eq(matches.id, matchRow.id));
 
-      const updatedMatch = getTournamentMatchesPublic(t.id).find(
+      const updatedMatch = (await getTournamentMatchesPublic(t.id, tx)).find(
         (m) => m.id === matchRow.id,
       )!;
-      emitted = buildMatchUpdatedEventInTx(
+      emitted = await buildMatchUpdatedEventInTx(
+        tx,
         t.id,
         [updatedMatch],
         t.status as TournamentStatus,
         now,
       );
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -165,9 +172,13 @@ export async function setMatchLiveAction(
   return txResult;
 }
 
-function persistPlayoffUpdatedMatches(updatedMatches: MatchDTO[]): void {
+async function persistPlayoffUpdatedMatches(
+  executor: DbExecutor,
+  updatedMatches: MatchDTO[],
+): Promise<void> {
   for (const m of updatedMatches) {
-    db.update(matches)
+    await executor
+      .update(matches)
       .set({
         teamAId: m.teamAId,
         teamBId: m.teamBId,
@@ -175,14 +186,13 @@ function persistPlayoffUpdatedMatches(updatedMatches: MatchDTO[]): void {
         scoreTeamB: m.scoreTeamB,
         killsTeamA: m.killsTeamA,
         killsTeamB: m.killsTeamB,
-        isWalkover: m.isWalkover ? 1 : 0,
+        isWalkover: m.isWalkover,
         winnerTeamId: m.winnerTeamId,
         loserTeamId: m.loserTeamId,
         status: m.status,
         finishedAt: m.finishedAt,
       })
-      .where(eq(matches.id, m.id))
-      .run();
+      .where(eq(matches.id, m.id));
   }
 }
 
@@ -204,14 +214,14 @@ export async function recordMatchResultAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): MatchMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<MatchMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -221,7 +231,7 @@ export async function recordMatchResultAction(
       }
       slug = t.slug;
 
-      const allMatches = getTournamentMatchesPublic(t.id);
+      const allMatches = await getTournamentMatchesPublic(t.id, tx);
       const target = allMatches.find((m) => m.id === parsed.data.matchId);
       if (!target) {
         return {
@@ -268,25 +278,26 @@ export async function recordMatchResultAction(
       }
 
       if (target.stage === "GROUP_STAGE") {
-        db.update(matches)
+        await tx
+          .update(matches)
           .set({
             scoreTeamA: parsed.data.scoreTeamA,
             scoreTeamB: parsed.data.scoreTeamB,
             killsTeamA,
             killsTeamB,
-            isWalkover: parsed.data.isWalkover ? 1 : 0,
+            isWalkover: parsed.data.isWalkover,
             winnerTeamId: scoreCheck.winnerTeamId,
             loserTeamId: scoreCheck.loserTeamId,
             status: "FINISHED",
             finishedAt: now,
           })
-          .where(eq(matches.id, target.id))
-          .run();
+          .where(eq(matches.id, target.id));
 
-        const updatedMatch = getTournamentMatchesPublic(t.id).find(
+        const updatedMatch = (await getTournamentMatchesPublic(t.id, tx)).find(
           (m) => m.id === target.id,
         )!;
-        emitted = buildMatchUpdatedEventInTx(
+        emitted = await buildMatchUpdatedEventInTx(
+          tx,
           t.id,
           [updatedMatch],
           t.status as TournamentStatus,
@@ -321,21 +332,22 @@ export async function recordMatchResultAction(
         return cascade;
       }
 
-      persistPlayoffUpdatedMatches(cascade.updatedMatches);
-      db.update(tournaments)
+      await persistPlayoffUpdatedMatches(tx, cascade.updatedMatches);
+      await tx
+        .update(tournaments)
         .set({ status: cascade.tournamentStatus, updatedAt: now })
-        .where(eq(tournaments.id, t.id))
-        .run();
+        .where(eq(tournaments.id, t.id));
 
-      emitted = buildMatchUpdatedEventInTx(
+      emitted = await buildMatchUpdatedEventInTx(
+        tx,
         t.id,
         cascade.updatedMatches,
         cascade.tournamentStatus,
         now,
       );
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -363,14 +375,14 @@ export async function adminForceMatchWinnerAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): MatchMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<MatchMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -380,7 +392,7 @@ export async function adminForceMatchWinnerAction(
       }
       slug = t.slug;
 
-      const allMatches = getTournamentMatchesPublic(t.id);
+      const allMatches = await getTournamentMatchesPublic(t.id, tx);
       const target = allMatches.find((m) => m.id === parsed.data.matchId);
       if (!target) {
         return {
@@ -462,25 +474,26 @@ export async function adminForceMatchWinnerAction(
       }
 
       if (target.stage === "GROUP_STAGE") {
-        db.update(matches)
+        await tx
+          .update(matches)
           .set({
             scoreTeamA,
             scoreTeamB,
             killsTeamA,
             killsTeamB,
-            isWalkover: parsed.data.isWalkover ? 1 : 0,
+            isWalkover: parsed.data.isWalkover,
             winnerTeamId: scoreCheck.winnerTeamId,
             loserTeamId: scoreCheck.loserTeamId,
             status: "FINISHED",
             finishedAt: now,
           })
-          .where(eq(matches.id, target.id))
-          .run();
+          .where(eq(matches.id, target.id));
 
-        const updatedMatch = getTournamentMatchesPublic(t.id).find(
+        const updatedMatch = (await getTournamentMatchesPublic(t.id, tx)).find(
           (m) => m.id === target.id,
         )!;
-        emitted = buildMatchUpdatedEventInTx(
+        emitted = await buildMatchUpdatedEventInTx(
+          tx,
           t.id,
           [updatedMatch],
           t.status as TournamentStatus,
@@ -515,21 +528,22 @@ export async function adminForceMatchWinnerAction(
         return cascade;
       }
 
-      persistPlayoffUpdatedMatches(cascade.updatedMatches);
-      db.update(tournaments)
+      await persistPlayoffUpdatedMatches(tx, cascade.updatedMatches);
+      await tx
+        .update(tournaments)
         .set({ status: cascade.tournamentStatus, updatedAt: now })
-        .where(eq(tournaments.id, t.id))
-        .run();
+        .where(eq(tournaments.id, t.id));
 
-      emitted = buildMatchUpdatedEventInTx(
+      emitted = await buildMatchUpdatedEventInTx(
+        tx,
         t.id,
         cascade.updatedMatches,
         cascade.tournamentStatus,
         now,
       );
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);
@@ -557,14 +571,14 @@ export async function adminRevertMatchAction(
   let slug = "";
   let emitted: TournamentLiveEvent | null = null;
 
-  const txResult = sqlite
-    .transaction((): MatchMutationResult => {
+  const txResult = await db.transaction(
+    async (tx): Promise<MatchMutationResult> => {
       const now = Date.now();
-      const t = db
+      const [t] = await tx
         .select()
         .from(tournaments)
         .where(eq(tournaments.id, parsed.data.tournamentId))
-        .get();
+        .limit(1);
       if (!t) {
         return {
           ok: false,
@@ -574,7 +588,7 @@ export async function adminRevertMatchAction(
       }
       slug = t.slug;
 
-      const allMatches = getTournamentMatchesPublic(t.id);
+      const allMatches = await getTournamentMatchesPublic(t.id, tx);
       const target = allMatches.find((m) => m.id === parsed.data.matchId);
       if (!target) {
         return {
@@ -594,25 +608,26 @@ export async function adminRevertMatchAction(
           };
         }
 
-        db.update(matches)
+        await tx
+          .update(matches)
           .set({
             scoreTeamA: 0,
             scoreTeamB: 0,
             killsTeamA: 0,
             killsTeamB: 0,
-            isWalkover: 0,
+            isWalkover: false,
             winnerTeamId: null,
             loserTeamId: null,
             finishedAt: null,
             status: target.teamAId && target.teamBId ? "READY" : "PENDING",
           })
-          .where(eq(matches.id, target.id))
-          .run();
+          .where(eq(matches.id, target.id));
 
-        const updatedMatch = getTournamentMatchesPublic(t.id).find(
+        const updatedMatch = (await getTournamentMatchesPublic(t.id, tx)).find(
           (m) => m.id === target.id,
         )!;
-        emitted = buildMatchUpdatedEventInTx(
+        emitted = await buildMatchUpdatedEventInTx(
+          tx,
           t.id,
           [updatedMatch],
           t.status as TournamentStatus,
@@ -631,21 +646,22 @@ export async function adminRevertMatchAction(
         return cascade;
       }
 
-      persistPlayoffUpdatedMatches(cascade.updatedMatches);
-      db.update(tournaments)
+      await persistPlayoffUpdatedMatches(tx, cascade.updatedMatches);
+      await tx
+        .update(tournaments)
         .set({ status: cascade.tournamentStatus, updatedAt: now })
-        .where(eq(tournaments.id, t.id))
-        .run();
+        .where(eq(tournaments.id, t.id));
 
-      emitted = buildMatchUpdatedEventInTx(
+      emitted = await buildMatchUpdatedEventInTx(
+        tx,
         t.id,
         cascade.updatedMatches,
         cascade.tournamentStatus,
         now,
       );
       return { ok: true };
-    })
-    .immediate();
+    },
+  );
 
   if (txResult.ok && emitted) {
     tournamentEventBus.publish(parsed.data.tournamentId, emitted);

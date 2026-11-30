@@ -19,10 +19,10 @@ export async function getCaptainDraftRoomData(
   snapshot: TournamentSnapshotDTO;
   captain: ResolvedCaptainContext;
 } | null> {
-  const captain = resolveCaptainBySlugAndToken(slug, token);
+  const captain = await resolveCaptainBySlugAndToken(slug, token);
   if (!captain) return null;
 
-  const snapshot = buildTournamentSnapshotBySlug(slug);
+  const snapshot = await buildTournamentSnapshotBySlug(slug);
   if (!snapshot) return null;
 
   return { snapshot, captain };
