@@ -1,8 +1,8 @@
 import "server-only";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { players, teams, tournaments } from "@/server/db/schema";
-import { isAdminAuthenticated } from "@/server/auth/admin";
+import { getCurrentSession } from "@/server/auth/session";
 import { buildTournamentSnapshotBySlug } from "@/server/realtime/snapshot-builder";
 import {
   validateDraftPreconditions,
@@ -14,6 +14,7 @@ import type {
   TournamentStatus,
   TournamentStructure,
   TournamentSummaryDTO,
+  UserRole,
 } from "@/types/domain";
 import type { TournamentSnapshotDTO } from "@/types/realtime";
 
@@ -121,27 +122,91 @@ export async function getTournamentSnapshot(
   return buildTournamentSnapshotBySlug(slug);
 }
 
+export interface TournamentHeaderViewerAccess {
+  role: UserRole | null;
+  isAdmin: boolean;
+  captainTeamId: string | null;
+}
+
+export async function getTournamentHeaderViewerAccess(
+  tournamentId: string,
+): Promise<TournamentHeaderViewerAccess> {
+  const session = await getCurrentSession();
+  if (!session) {
+    return { role: null, isAdmin: false, captainTeamId: null };
+  }
+
+  if (session.role === "ADMIN") {
+    return { role: "ADMIN", isAdmin: true, captainTeamId: null };
+  }
+
+  if (session.role !== "CAPTAIN") {
+    return { role: session.role, isAdmin: false, captainTeamId: null };
+  }
+
+  const [team] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(
+      and(
+        eq(teams.tournamentId, tournamentId),
+        eq(teams.captainUserId, session.userId),
+      ),
+    )
+    .limit(1);
+
+  return {
+    role: session.role,
+    isAdmin: false,
+    captainTeamId: team?.id ?? null,
+  };
+}
+
+export type AdminPageAuthStatus = "UNAUTHENTICATED" | "FORBIDDEN" | "OK";
+
 export async function getAdminTournamentIndexData(): Promise<{
   authenticated: boolean;
+  authStatus: AdminPageAuthStatus;
   tournaments: TournamentSummaryDTO[];
 }> {
-  const authenticated = await isAdminAuthenticated();
-  if (!authenticated) {
-    return { authenticated: false, tournaments: [] };
+  const session = await getCurrentSession();
+  if (!session) {
+    return {
+      authenticated: false,
+      authStatus: "UNAUTHENTICATED",
+      tournaments: [],
+    };
+  }
+  if (session.role !== "ADMIN") {
+    return {
+      authenticated: false,
+      authStatus: "FORBIDDEN",
+      tournaments: [],
+    };
   }
   const list = await listTournaments();
-  return { authenticated: true, tournaments: list };
+  return { authenticated: true, authStatus: "OK", tournaments: list };
 }
 
 export async function getAdminTournamentPanelData(slug: string): Promise<{
   authenticated: boolean;
+  authStatus: AdminPageAuthStatus;
   snapshot: TournamentSnapshotDTO | null;
   draftPreconditions: DraftPreconditionResult | null;
 }> {
-  const authenticated = await isAdminAuthenticated();
-  if (!authenticated) {
+  const session = await getCurrentSession();
+  if (!session) {
     return {
       authenticated: false,
+      authStatus: "UNAUTHENTICATED",
+      snapshot: null,
+      draftPreconditions: null,
+    };
+  }
+  if (session.role !== "ADMIN") {
+    return {
+      authenticated: false,
+      authStatus: "FORBIDDEN",
       snapshot: null,
       draftPreconditions: null,
     };
@@ -151,6 +216,7 @@ export async function getAdminTournamentPanelData(slug: string): Promise<{
   if (!snapshot) {
     return {
       authenticated: true,
+      authStatus: "OK",
       snapshot: null,
       draftPreconditions: null,
     };
@@ -169,6 +235,7 @@ export async function getAdminTournamentPanelData(slug: string): Promise<{
 
   return {
     authenticated: true,
+    authStatus: "OK",
     snapshot,
     draftPreconditions,
   };

@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import "./globals.css";
-import { SiteHeader } from "@/components/site-header";
+import { SiteHeader, SiteHeaderSkeleton } from "@/components/site-header";
 
 export const metadata: Metadata = {
   title: "Tsurus Brusque — Campeonato & Draft Dota 2",
@@ -12,7 +13,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pt-BR" className="dark">
       <body className="min-h-screen bg-[#070b12] text-slate-100 flex flex-col">
-        <SiteHeader />
+        <Suspense fallback={<SiteHeaderSkeleton />}>
+          <SiteHeader />
+        </Suspense>
         <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
           {children}
         </main>

@@ -11,6 +11,60 @@ import { buildTournamentSnapshotBySlug } from "@/server/realtime/snapshot-builde
 import type { UserRole } from "@/types/domain";
 import type { TournamentSnapshotDTO } from "@/types/realtime";
 
+export interface LiveDraftViewerContext {
+  role: UserRole | null;
+  captainTeamId: string | null;
+  captainTeamTag: string | null;
+  captainTeamName: string | null;
+}
+
+/**
+ * Resolves the current viewer's role and linked captain team (if `CAPTAIN`) for a tournament slug.
+ * Never exposes `passwordHash` or `captainTokenHash`.
+ */
+export async function getLiveDraftViewerContext(
+  slug: string,
+): Promise<LiveDraftViewerContext> {
+  const session = await getCurrentSession();
+  if (!session) {
+    return {
+      role: null,
+      captainTeamId: null,
+      captainTeamTag: null,
+      captainTeamName: null,
+    };
+  }
+
+  if (session.role !== "CAPTAIN") {
+    return {
+      role: session.role,
+      captainTeamId: null,
+      captainTeamTag: null,
+      captainTeamName: null,
+    };
+  }
+
+  const [team] = await db
+    .select({
+      id: teams.id,
+      tag: teams.tag,
+      name: teams.name,
+    })
+    .from(teams)
+    .innerJoin(tournaments, eq(teams.tournamentId, tournaments.id))
+    .where(
+      and(eq(tournaments.slug, slug), eq(teams.captainUserId, session.userId)),
+    )
+    .limit(1);
+
+  return {
+    role: session.role,
+    captainTeamId: team?.id ?? null,
+    captainTeamTag: team?.tag ?? null,
+    captainTeamName: team?.name ?? null,
+  };
+}
+
 export async function getLiveDraftBoardData(
   slug: string,
 ): Promise<TournamentSnapshotDTO | null> {

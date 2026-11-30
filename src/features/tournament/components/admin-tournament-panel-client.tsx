@@ -431,6 +431,13 @@ export function AdminTournamentPanelClient({
 
           <div className="flex flex-wrap items-center gap-2">
             <Link
+              href="/admin/users"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
+            >
+              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+              Gerenciar Usuários
+            </Link>
+            <Link
               href={`/t/${tournament.slug}/draft`}
               target="_blank"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-700 px-3 text-xs font-medium text-slate-200 hover:bg-slate-800"

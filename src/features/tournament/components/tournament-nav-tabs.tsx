@@ -4,13 +4,22 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-export function TournamentNavTabs({ slug }: { slug: string }) {
+export function TournamentNavTabs({
+  slug,
+  showCaptainTab = false,
+}: {
+  slug: string;
+  showCaptainTab?: boolean;
+}) {
   const pathname = usePathname();
 
   const tabs = [
     { href: `/t/${slug}`, label: "Visão Geral", exact: true },
     { href: `/t/${slug}/draft`, label: "Planilha de Draft", exact: false },
     { href: `/t/${slug}/bracket`, label: "Grupos & Playoffs", exact: false },
+    ...(showCaptainTab
+      ? [{ href: `/t/${slug}/captain`, label: "Sala do Capitão", exact: false }]
+      : []),
   ];
 
   return (
