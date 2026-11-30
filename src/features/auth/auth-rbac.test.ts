@@ -7,10 +7,15 @@ import {
   linkUserToTeamCaptainSchema,
   loginSchema,
   normalizeUsername,
+  passwordSchema,
   resetUserPasswordSchema,
   updateUserSchema,
   usernameSchema,
 } from "./auth-schemas.ts";
+import {
+  resolvePostLoginDestination,
+  sanitizeRelativeRedirectPath,
+} from "./auth-redirect.ts";
 import { submitCaptainPickSchema } from "../draft/draft-schemas.ts";
 import {
   buildTournamentEventsKey,
@@ -138,6 +143,90 @@ describe("auth schemas & username normalization", () => {
     assert.equal(linkCaptainOk.success, true);
   });
 
+  it("enforces boundaries on usernameSchema, passwordSchema, loginSchema, and user-admin schemas", () => {
+    assert.equal(usernameSchema.safeParse("ab").success, false);
+    assert.equal(usernameSchema.safeParse("a".repeat(41)).success, false);
+    assert.equal(usernameSchema.safeParse("valid_user.01-br").success, true);
+
+    assert.equal(passwordSchema.safeParse("12345").success, false);
+    assert.equal(passwordSchema.safeParse("123456").success, true);
+    assert.equal(passwordSchema.safeParse("x".repeat(129)).success, false);
+
+    assert.equal(
+      loginSchema.safeParse({ username: "   ", password: "abc" }).success,
+      false,
+    );
+    assert.equal(
+      loginSchema.safeParse({ username: "admin", password: "" }).success,
+      false,
+    );
+
+    const createDefaults = createUserSchema.safeParse({
+      username: "member_01",
+      displayName: "Member One",
+      password: "password123",
+    });
+    assert.equal(createDefaults.success, true);
+    if (createDefaults.success) {
+      assert.equal(createDefaults.data.role, "MEMBER");
+      assert.equal(createDefaults.data.mustChangePassword, false);
+    }
+
+    assert.equal(
+      createUserSchema.safeParse({
+        username: "member_02",
+        displayName: "A",
+        password: "password123",
+        role: "MEMBER",
+      }).success,
+      false,
+    );
+
+    assert.equal(
+      createUserSchema.safeParse({
+        username: "member_03",
+        displayName: "Valid Name",
+        password: "password123",
+        role: "SUPERADMIN",
+      }).success,
+      false,
+    );
+
+    assert.equal(updateUserSchema.safeParse({ userId: "" }).success, false);
+    assert.equal(
+      resetUserPasswordSchema.safeParse({
+        userId: "u-1",
+        newPassword: "123",
+      }).success,
+      false,
+    );
+    const resetDefault = resetUserPasswordSchema.safeParse({
+      userId: "u-1",
+      newPassword: "valid-password",
+    });
+    assert.equal(resetDefault.success, true);
+    if (resetDefault.success) {
+      assert.equal(resetDefault.data.mustChangePassword, false);
+    }
+
+    assert.equal(
+      linkUserToPlayerSchema.safeParse({
+        userId: "",
+        tournamentId: "tour-1",
+        playerId: null,
+      }).success,
+      false,
+    );
+    assert.equal(
+      linkUserToTeamCaptainSchema.safeParse({
+        userId: "u-1",
+        tournamentId: "",
+        teamId: null,
+      }).success,
+      false,
+    );
+  });
+
   it("validates submitCaptainPickSchema without requiring legacy URL token", () => {
     const withoutToken = submitCaptainPickSchema.safeParse({
       tournamentId: "tour-1",
@@ -153,6 +242,69 @@ describe("auth schemas & username normalization", () => {
       token: "legacy-token",
     });
     assert.equal(withLegacyToken.success, true);
+  });
+});
+
+describe("auth-redirect (safe relative redirects & RBAC destinations)", () => {
+  it("sanitizes relative redirect paths and blocks open redirects", () => {
+    assert.equal(sanitizeRelativeRedirectPath(null), null);
+    assert.equal(sanitizeRelativeRedirectPath(undefined), null);
+    assert.equal(sanitizeRelativeRedirectPath(""), null);
+    assert.equal(sanitizeRelativeRedirectPath("https://evil.com/admin"), null);
+    assert.equal(sanitizeRelativeRedirectPath("//evil.com"), null);
+    assert.equal(sanitizeRelativeRedirectPath("/\\evil.com"), null);
+    assert.equal(sanitizeRelativeRedirectPath("/portal\\foo"), null);
+    assert.equal(sanitizeRelativeRedirectPath("/portal\nSet-Cookie:a=b"), null);
+    assert.equal(sanitizeRelativeRedirectPath("portal"), null);
+
+    assert.equal(
+      sanitizeRelativeRedirectPath("  /t/tsurus-cup-01/draft?pos=POS_1#pool "),
+      "/t/tsurus-cup-01/draft?pos=POS_1#pool",
+    );
+  });
+
+  it("resolves post-login destinations respecting RBAC and preventing login loops", () => {
+    assert.equal(resolvePostLoginDestination("ADMIN"), "/admin");
+    assert.equal(resolvePostLoginDestination("CAPTAIN"), "/portal");
+    assert.equal(resolvePostLoginDestination("MEMBER"), "/portal");
+
+    // Prevent redirect loops back to login routes
+    assert.equal(resolvePostLoginDestination("ADMIN", "/login"), "/admin");
+    assert.equal(
+      resolvePostLoginDestination("CAPTAIN", "/login?redirect=/portal"),
+      "/portal",
+    );
+    assert.equal(
+      resolvePostLoginDestination("ADMIN", "/admin/login?next=/admin"),
+      "/admin",
+    );
+
+    // Non-admins cannot be redirected into /admin*
+    assert.equal(resolvePostLoginDestination("MEMBER", "/admin"), "/portal");
+    assert.equal(
+      resolvePostLoginDestination("CAPTAIN", "/admin/users"),
+      "/portal",
+    );
+    assert.equal(
+      resolvePostLoginDestination("MEMBER", "/admin/t/tsurus-cup-01"),
+      "/portal",
+    );
+
+    // Admins and captains honor safe allowed destinations
+    assert.equal(
+      resolvePostLoginDestination("ADMIN", "/admin/users"),
+      "/admin/users",
+    );
+    assert.equal(
+      resolvePostLoginDestination("CAPTAIN", "/t/tsurus-cup-01/captain"),
+      "/t/tsurus-cup-01/captain",
+    );
+
+    // Unsafe external redirect falls back to role default
+    assert.equal(
+      resolvePostLoginDestination("MEMBER", "https://attacker.example"),
+      "/portal",
+    );
   });
 });
 

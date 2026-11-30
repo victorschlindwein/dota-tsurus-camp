@@ -6,6 +6,12 @@ import {
   resolveSnakeTurn,
   validateDraftPreconditions,
 } from "./draft-engine.ts";
+import {
+  adminOverridePickSchema,
+  adminReplacePickSchema,
+  adminSetDraftStateSchema,
+  startDraftSchema,
+} from "./draft-schemas.ts";
 
 describe("draft-engine", () => {
   it("resolves Snake Draft order dynamically for N = 4, 5, 6, 7, 8", () => {
@@ -170,6 +176,110 @@ describe("draft-engine", () => {
         "t1",
       ),
       false,
+    );
+  });
+
+  it("rejects inconsistent captain assignments and duplicate draftOrder", () => {
+    const teams = Array.from({ length: 4 }, (_, i) => ({
+      id: `team-${i + 1}`,
+      name: `Team ${i + 1}`,
+      tag: `T${i + 1}`,
+      draftOrder: i + 1,
+      captainPlayerId: `cap-${i + 1}`,
+    }));
+    const captains = teams.map((t, i) => ({
+      id: `cap-${i + 1}`,
+      tournamentId: "tour-1",
+      status: "DRAFTED" as const,
+      isCaptain: true,
+      teamId: t.id,
+      draftSlot: 1,
+    }));
+    const pool = Array.from({ length: 16 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      tournamentId: "tour-1",
+      status: "AVAILABLE" as const,
+      isCaptain: false,
+      teamId: null,
+      draftSlot: null,
+    }));
+
+    // Captain slot !== 1
+    const badSlotCaptains = captains.map((c, idx) =>
+      idx === 0 ? { ...c, draftSlot: 2 } : c,
+    );
+    const badSlotRes = validateDraftPreconditions({
+      tournamentId: "tour-1",
+      teams,
+      players: [...badSlotCaptains, ...pool],
+    });
+    assert.equal(badSlotRes.ok, false);
+    if (!badSlotRes.ok) assert.equal(badSlotRes.code, "CAPTAINS_INCOMPLETE");
+
+    // Duplicate draftOrder
+    const dupOrderTeams = teams.map((t, idx) =>
+      idx === 3 ? { ...t, draftOrder: 1 } : t,
+    );
+    const dupOrderRes = validateDraftPreconditions({
+      tournamentId: "tour-1",
+      teams: dupOrderTeams,
+      players: [...captains, ...pool],
+    });
+    assert.equal(dupOrderRes.ok, false);
+    if (!dupOrderRes.ok) assert.equal(dupOrderRes.code, "INVALID_DRAFT_ORDER");
+  });
+
+  it("validates draft control Zod schemas", () => {
+    assert.equal(
+      startDraftSchema.safeParse({ tournamentId: "t1" }).success,
+      true,
+    );
+    assert.equal(
+      startDraftSchema.safeParse({ tournamentId: "" }).success,
+      false,
+    );
+
+    assert.equal(
+      adminOverridePickSchema.safeParse({
+        tournamentId: "t1",
+        playerId: "p1",
+      }).success,
+      true,
+    );
+
+    const replaceOk = adminReplacePickSchema.safeParse({
+      tournamentId: "t1",
+      pickIndex: "3",
+      newPlayerId: "p2",
+    });
+    assert.equal(replaceOk.success, true);
+    if (replaceOk.success) {
+      assert.equal(replaceOk.data.pickIndex, 3);
+    }
+    assert.equal(
+      adminReplacePickSchema.safeParse({
+        tournamentId: "t1",
+        pickIndex: -1,
+        newPlayerId: "p2",
+      }).success,
+      false,
+    );
+
+    assert.equal(
+      adminSetDraftStateSchema.safeParse({
+        tournamentId: "t1",
+        state: "PAUSED",
+        remainingSeconds: 4,
+      }).success,
+      false,
+    );
+    assert.equal(
+      adminSetDraftStateSchema.safeParse({
+        tournamentId: "t1",
+        state: "ACTIVE",
+        remainingSeconds: 45,
+      }).success,
+      true,
     );
   });
 });

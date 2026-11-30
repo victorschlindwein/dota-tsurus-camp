@@ -1,9 +1,7 @@
-import { AdminLoginForm } from "@/features/tournament/components/admin-login-form";
+import { redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
 
 export default function AdminLoginPage() {
-  return (
-    <div className="mx-auto max-w-md py-12">
-      <AdminLoginForm />
-    </div>
-  );
+  redirect("/login?redirect=/admin");
 }

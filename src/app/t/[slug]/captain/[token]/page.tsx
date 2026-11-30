@@ -1,22 +1,20 @@
 import { Suspense } from "react";
-import { FeatureErrorBoundary } from "@/components/ui/error-boundary";
-import {
-  CaptainDraftRoom,
-  CaptainDraftRoomSkeleton,
-} from "@/features/draft/components/captain-draft-room";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function CaptainDraftRoomPage({
+function LegacyCaptainRedirect({ slug }: { slug: string }): never {
+  redirect(`/t/${slug}/captain`);
+}
+
+export default function LegacyCaptainTokenPage({
   params,
 }: PageProps<"/t/[slug]/captain/[token]">) {
   return (
-    <FeatureErrorBoundary title="Erro ao carregar sala do capitão">
-      <Suspense fallback={<CaptainDraftRoomSkeleton />}>
-        {params.then(({ slug, token }) => (
-          <CaptainDraftRoom slug={slug} token={token} />
-        ))}
-      </Suspense>
-    </FeatureErrorBoundary>
+    <Suspense fallback={null}>
+      {params.then(({ slug }) => (
+        <LegacyCaptainRedirect slug={slug} />
+      ))}
+    </Suspense>
   );
 }

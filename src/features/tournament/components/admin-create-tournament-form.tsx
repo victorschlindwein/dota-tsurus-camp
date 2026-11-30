@@ -112,7 +112,7 @@ export function AdminCreateTournamentForm() {
             id="tournament-slug"
             type="text"
             required
-            pattern="^[a-z0-9-]+$"
+            pattern={"^[a-z0-9\\-]+$"}
             value={slug}
             onChange={(e) => {
               setSlugTouched(true);

@@ -1,17 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
-  Copy,
   Crown,
   Edit3,
-  KeyRound,
+  ExternalLink,
   ListOrdered,
   Plus,
-  RefreshCw,
+  Shield,
   Trash2,
   UserPlus,
 } from "lucide-react";
@@ -21,7 +20,6 @@ import {
   createTeamAction,
   deletePlayerAction,
   deleteTeamAction,
-  regenerateCaptainTokenAction,
   setTeamDraftOrdersAction,
   updatePlayerAction,
   updateTeamAction,
@@ -118,12 +116,6 @@ export function RosterManagerClient({
   const [draftOrderInputs, setDraftOrderInputs] = useState<
     Record<string, string>
   >({});
-
-  // Tokens revelados em memória ao criar time ou regenerar token
-  const [revealedTokens, setRevealedTokens] = useState<Record<string, string>>(
-    {},
-  );
-  const [copiedTeamId, setCopiedTeamId] = useState<string | null>(null);
 
   // Confirmação de remoção
   const [deleteConfirm, setDeleteConfirm] = useState<
@@ -222,17 +214,13 @@ export function RosterManagerClient({
         setFeedback({ type: "error", text: res.error });
         return;
       }
-      setRevealedTokens((prev) => ({
-        ...prev,
-        [res.teamId]: res.captainToken,
-      }));
       setTeamName("");
       setTeamTag("");
       setTeamDraftOrder("");
       setTeamCaptainId("");
       setFeedback({
         type: "ok",
-        text: "Time criado! Copie o link único do capitão exibido no cartão do time.",
+        text: "Time cadastrado! Vincule a conta do capitão em Gerenciar Usuários para liberar a Sala do Capitão.",
       });
     });
   };
@@ -272,46 +260,6 @@ export function RosterManagerClient({
       setCaptainSelections((prev) => ({ ...prev, [teamId]: "" }));
       setFeedback({ type: "ok", text: "Capitão vinculado ao time." });
     });
-  };
-
-  const handleRegenerateToken = (teamId: string) => {
-    setFeedback(null);
-    startTransition(async () => {
-      const res = await regenerateCaptainTokenAction({
-        tournamentId,
-        teamId,
-      });
-      if (!res.ok) {
-        setFeedback({ type: "error", text: res.error });
-        return;
-      }
-      setRevealedTokens((prev) => ({
-        ...prev,
-        [teamId]: res.captainToken,
-      }));
-      setFeedback({
-        type: "ok",
-        text: "Novo token de capitão gerado! O link anterior foi invalidado.",
-      });
-    });
-  };
-
-  const handleCopyCaptainLink = async (teamId: string, token: string) => {
-    const path = `/t/${tournamentSlug}/captain/${token}`;
-    const fullUrl =
-      typeof window !== "undefined" ? `${window.location.origin}${path}` : path;
-    try {
-      await navigator.clipboard.writeText(fullUrl);
-      setCopiedTeamId(teamId);
-      setTimeout(() => {
-        setCopiedTeamId((curr) => (curr === teamId ? null : curr));
-      }, 2500);
-    } catch {
-      setFeedback({
-        type: "ok",
-        text: `Link do capitão: ${fullUrl}`,
-      });
-    }
   };
 
   const handleSaveDraftOrders = () => {
@@ -490,8 +438,8 @@ export function RosterManagerClient({
             disabled={!canModifyTeams || isPending}
             loading={isPending}
           >
-            <Plus className="h-4 w-4" />
-            Criar Time &amp; Gerar Token
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Cadastrar Time
           </Button>
         </form>
 
@@ -699,7 +647,6 @@ export function RosterManagerClient({
           <div className="grid gap-4 md:grid-cols-2">
             {teams.map((team, idx) => {
               const captain = team.roster.find((p) => p.isCaptain) ?? null;
-              const revealedToken = revealedTokens[team.id] ?? null;
               const orderValue =
                 draftOrderInputs[team.id] ??
                 (team.draftOrder !== null
@@ -873,55 +820,49 @@ export function RosterManagerClient({
                     ) : null}
                   </div>
 
-                  {/* Token / Link de Capitão */}
+                  {/* Acesso à Sala do Capitão por Conta Autenticada */}
                   <div className="rounded-lg border border-slate-800 bg-[#0e1522] p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-xs text-slate-300">
-                        <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-                        Sala do Capitão
+                        <Shield
+                          className="h-3.5 w-3.5 text-amber-400"
+                          aria-hidden="true"
+                        />
+                        Acesso do Capitão (Sessão)
                       </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={isPending}
-                        onClick={() => handleRegenerateToken(team.id)}
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        Regenerar Token
-                      </Button>
-                    </div>
-
-                    {revealedToken ? (
-                      <div className="flex items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-950/25 px-2.5 py-1.5">
-                        <code className="truncate text-[11px] font-mono text-emerald-200">
-                          /t/{tournamentSlug}/captain/{revealedToken}
-                        </code>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={() =>
-                            handleCopyCaptainLink(team.id, revealedToken)
-                          }
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href="/admin/users"
+                          className="inline-flex h-7 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25 transition-colors"
                         >
-                          {copiedTeamId === team.id ? (
-                            <>
-                              <Check className="h-3 w-3" />
-                              Copiado!
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              Copiar Link
-                            </>
-                          )}
-                        </Button>
+                          Vincular em Usuários
+                        </Link>
+                        <Link
+                          href={`/t/${tournamentSlug}/captain`}
+                          className="inline-flex h-7 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-medium text-slate-200 hover:bg-slate-800 transition-colors"
+                        >
+                          Sala
+                          <ExternalLink
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          />
+                        </Link>
                       </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-500">
-                        Token armazenado via hash SHA-256. Clique em Regenerar
-                        Token para gerar e copiar um novo link exclusivo.
-                      </p>
-                    )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      O capitão acessa{" "}
+                      <code className="text-amber-300">
+                        /t/{tournamentSlug}/captain
+                      </code>{" "}
+                      após fazer login com sua conta vinculada a este time em{" "}
+                      <Link
+                        href="/admin/users"
+                        className="text-amber-300 underline hover:text-amber-200"
+                      >
+                        Gerenciar Usuários
+                      </Link>
+                      .
+                    </p>
                   </div>
                 </div>
               );

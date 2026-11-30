@@ -1,17 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useMemo, useOptimistic, useState, useTransition } from "react";
 import {
+  AlertCircle,
+  CheckCircle2,
   Clock,
   Crown,
+  Eye,
   PauseCircle,
   Radio,
   RefreshCw,
   Search,
+  Shield,
   Sparkles,
+  UserPlus,
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { submitCaptainPickAction } from "@/features/draft/draft-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,7 +29,7 @@ import {
   PlayerRolesBadges,
   formatPlayerSkillMeta,
 } from "./role-badge";
-import type { PlayerRole } from "@/types/domain";
+import type { PlayerRole, UserRole } from "@/types/domain";
 import type { DraftPickDTO, TournamentSnapshotDTO } from "@/types/realtime";
 
 const ROLE_FILTERS: Array<{ value: "ALL" | PlayerRole; label: string }> = [
@@ -36,8 +43,16 @@ const ROLE_FILTERS: Array<{ value: "ALL" | PlayerRole; label: string }> = [
 
 export function LiveDraftBoardClient({
   initialSnapshot,
+  viewerRole = null,
+  captainTeamId = null,
+  captainTeamTag = null,
+  captainTeamName = null,
 }: {
   initialSnapshot: TournamentSnapshotDTO;
+  viewerRole?: UserRole | null;
+  captainTeamId?: string | null;
+  captainTeamTag?: string | null;
+  captainTeamName?: string | null;
 }) {
   const {
     snapshot,
@@ -51,6 +66,13 @@ export function LiveDraftBoardClient({
 
   const [roleFilter, setRoleFilter] = useState<"ALL" | PlayerRole>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const [optimisticPickedId, addOptimisticPick] = useOptimistic<
+    string | null,
+    string | null
+  >(null, (_current, nextPlayerId) => nextPlayerId);
 
   const orderedTeams = useMemo(
     () =>
@@ -77,9 +99,21 @@ export function LiveDraftBoardClient({
     return map;
   }, [snapshot.picks]);
 
+  const isLinkedCaptain = viewerRole === "CAPTAIN" && captainTeamId !== null;
+  const isAdmin = viewerRole === "ADMIN";
+  const draftSession = snapshot.draftSession;
+
+  const isMyCaptainTurn =
+    isLinkedCaptain &&
+    draftSession !== null &&
+    draftSession.state === "ACTIVE" &&
+    draftSession.currentTeamId === captainTeamId &&
+    snapshot.tournament.status === "DRAFT_ACTIVE";
+
   const filteredPool = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLowerCase();
     return snapshot.availablePool.filter((player) => {
+      if (player.id === optimisticPickedId) return false;
       if (roleFilter !== "ALL" && !player.roles.includes(roleFilter)) {
         return false;
       }
@@ -91,9 +125,8 @@ export function LiveDraftBoardClient({
       }
       return true;
     });
-  }, [snapshot.availablePool, roleFilter, searchQuery]);
+  }, [snapshot.availablePool, roleFilter, searchQuery, optimisticPickedId]);
 
-  const draftSession = snapshot.draftSession;
   const totalPicks = draftSession
     ? draftSession.totalTeams * draftSession.totalRounds
     : orderedTeams.length * 4;
@@ -101,6 +134,27 @@ export function LiveDraftBoardClient({
   const currentPickDisplay = draftSession
     ? Math.min(draftSession.currentPickIndex + 1, totalPicks)
     : 0;
+
+  const handleCaptainPick = (playerId: string, nickname: string) => {
+    if (!isMyCaptainTurn || !captainTeamId || isPending) return;
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    startTransition(async () => {
+      addOptimisticPick(playerId);
+      const res = await submitCaptainPickAction({
+        tournamentId: snapshot.tournament.id,
+        teamId: captainTeamId,
+        playerId,
+      });
+
+      if (!res.ok) {
+        setErrorMessage(res.error);
+      } else {
+        setSuccessMessage(`Pick confirmado: ${nickname}`);
+      }
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -111,15 +165,32 @@ export function LiveDraftBoardClient({
             <div className="flex flex-wrap items-center gap-2">
               {connectionStatus === "open" ? (
                 <Badge variant="live">
-                  <Wifi className="h-3 w-3" />
+                  <Wifi className="h-3 w-3" aria-hidden="true" />
                   Tempo Real Conectado
                 </Badge>
               ) : connectionStatus === "connecting" ? (
                 <Badge variant="sky">Conectando SSE...</Badge>
               ) : (
                 <Badge variant="dire">
-                  <WifiOff className="h-3 w-3" />
+                  <WifiOff className="h-3 w-3" aria-hidden="true" />
                   Reconectando...
+                </Badge>
+              )}
+
+              {isLinkedCaptain ? (
+                <Badge variant={isMyCaptainTurn ? "live" : "gold"}>
+                  <Crown className="h-3 w-3" aria-hidden="true" />
+                  Capitão: [{captainTeamTag}] {captainTeamName}
+                </Badge>
+              ) : isAdmin ? (
+                <Badge variant="gold">
+                  <Shield className="h-3 w-3" aria-hidden="true" />
+                  Administrador
+                </Badge>
+              ) : (
+                <Badge variant="muted">
+                  <Eye className="h-3 w-3" aria-hidden="true" />
+                  Modo Observador
                 </Badge>
               )}
 
@@ -129,9 +200,30 @@ export function LiveDraftBoardClient({
                 onClick={resync}
                 title="Ressincronizar snapshot"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 Ressincronizar
               </Button>
+
+              {isLinkedCaptain ? (
+                <Link
+                  href={`/t/${snapshot.tournament.slug}/captain`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition-colors"
+                >
+                  <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+                  Sala do Capitão
+                </Link>
+              ) : isAdmin ? (
+                <Link
+                  href={`/admin/t/${snapshot.tournament.slug}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 text-xs font-medium text-slate-200 hover:border-amber-500/50 hover:text-amber-300 transition-colors"
+                >
+                  <Shield
+                    className="h-3.5 w-3.5 text-amber-400"
+                    aria-hidden="true"
+                  />
+                  Gerenciar no Admin
+                </Link>
+              ) : null}
             </div>
 
             {!draftSession || draftSession.state === "PENDING" ? (
@@ -160,7 +252,9 @@ export function LiveDraftBoardClient({
                   <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
                     {draftSession.state === "PAUSED"
                       ? "Draft Pausado"
-                      : "Vez Atual"}
+                      : isMyCaptainTurn
+                        ? "É A SUA VEZ DE ESCOLHER!"
+                        : "Vez Atual"}
                   </span>
                   <span className="text-xs text-slate-400 tabular-nums">
                     Rodada {draftSession.currentRound}/
@@ -199,9 +293,12 @@ export function LiveDraftBoardClient({
               )}
             >
               {draftSession.state === "PAUSED" ? (
-                <PauseCircle className="h-6 w-6 text-slate-400" />
+                <PauseCircle
+                  className="h-6 w-6 text-slate-400"
+                  aria-hidden="true"
+                />
               ) : (
-                <Clock className="h-6 w-6 text-amber-400" />
+                <Clock className="h-6 w-6 text-amber-400" aria-hidden="true" />
               )}
               <div>
                 <span className="block text-[11px] uppercase tracking-wider opacity-80">
@@ -217,6 +314,33 @@ export function LiveDraftBoardClient({
           ) : null}
         </div>
 
+        {/* Feedback de pick para capitão autenticado */}
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
+          >
+            <AlertCircle
+              className="h-4 w-4 shrink-0 text-rose-400"
+              aria-hidden="true"
+            />
+            <span>{errorMessage}</span>
+          </div>
+        ) : null}
+
+        {successMessage ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-950/30 px-3.5 py-2.5 text-sm text-emerald-200"
+          >
+            <CheckCircle2
+              className="h-4 w-4 shrink-0 text-emerald-400"
+              aria-hidden="true"
+            />
+            <span>{successMessage}</span>
+          </div>
+        ) : null}
+
         {/* Destaque temporário (5s) da Última Escolha */}
         {lastCommittedPick ? (
           <div
@@ -226,7 +350,7 @@ export function LiveDraftBoardClient({
           >
             <div className="flex flex-wrap items-center gap-2.5">
               <Badge variant="gold">
-                <Sparkles className="h-3 w-3" />
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
                 Última Escolha
               </Badge>
               <span className="font-bold text-white">
@@ -258,7 +382,7 @@ export function LiveDraftBoardClient({
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-semibold text-white flex items-center gap-2">
-            <Radio className="h-4 w-4 text-amber-400" />
+            <Radio className="h-4 w-4 text-amber-400" aria-hidden="true" />
             Planilha do Draft ({orderedTeams.length} Times • 4 Rodadas Snake)
           </h3>
           <p className="text-xs text-slate-400 tabular-nums">
@@ -280,6 +404,9 @@ export function LiveDraftBoardClient({
                     draftSession.state === "PAUSED") &&
                   draftSession.currentTeamId === team.id;
 
+                const isOwnCaptainTeam =
+                  isLinkedCaptain && team.id === captainTeamId;
+
                 const captain =
                   team.roster.find((p) => p.draftSlot === 1 || p.isCaptain) ??
                   null;
@@ -291,7 +418,9 @@ export function LiveDraftBoardClient({
                       "w-[240px] shrink-0 rounded-xl border bg-[#0e1522] flex flex-col overflow-hidden transition-colors",
                       isTeamTurn
                         ? "border-amber-400 ring-1 ring-amber-400/50 bg-[#141c2c]"
-                        : "border-slate-800",
+                        : isOwnCaptainTeam
+                          ? "border-sky-400/70 ring-1 ring-sky-400/35"
+                          : "border-slate-800",
                     )}
                   >
                     {/* Cabeçalho da Coluna do Time */}
@@ -300,13 +429,22 @@ export function LiveDraftBoardClient({
                         "border-b px-3.5 py-3 space-y-1",
                         isTeamTurn
                           ? "border-amber-500/40 bg-amber-500/15"
-                          : "border-slate-800 bg-[#0a101b]",
+                          : isOwnCaptainTeam
+                            ? "border-sky-500/30 bg-sky-500/10"
+                            : "border-slate-800 bg-[#0a101b]",
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs font-bold text-amber-300">
-                          {team.tag}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs font-bold text-amber-300">
+                            {team.tag}
+                          </span>
+                          {isOwnCaptainTeam ? (
+                            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200 border border-sky-400/40">
+                              Seu Time
+                            </span>
+                          ) : null}
+                        </div>
                         <span className="text-[11px] font-mono text-slate-400 tabular-nums">
                           Ordem #{team.draftOrder ?? idx + 1}
                         </span>
@@ -327,7 +465,7 @@ export function LiveDraftBoardClient({
                     <div className="border-b border-slate-800/80 bg-[#0c1320] p-3">
                       <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-amber-400 mb-1.5">
                         <span className="flex items-center gap-1">
-                          <Crown className="h-3 w-3" />
+                          <Crown className="h-3 w-3" aria-hidden="true" />
                           Capitão (Slot 1)
                         </span>
                       </div>
@@ -454,12 +592,19 @@ export function LiveDraftBoardClient({
               {snapshot.availablePool.length})
             </h3>
             <p className="text-xs text-slate-400">
-              Filtre por posição apta ou pesquise pelo nickname.
+              {isMyCaptainTurn
+                ? "É o seu turno! Você pode escolher um jogador diretamente abaixo ou na Sala do Capitão."
+                : isLinkedCaptain
+                  ? "Os botões de draft serão habilitados apenas quando for a vez do seu time."
+                  : "Filtre por posição apta ou pesquise pelo nickname."}
             </p>
           </div>
 
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
             <input
               type="search"
               value={searchQuery}
@@ -511,17 +656,35 @@ export function LiveDraftBoardClient({
               return (
                 <div
                   key={player.id}
-                  className="rounded-lg border border-slate-800 bg-[#090e18] p-3 space-y-1.5"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#090e18] p-3"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <span className="truncate text-sm font-semibold text-white">
-                      {player.nickname}
-                    </span>
-                    <PlayerRolesBadges roles={player.roles} compact />
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-start gap-2">
+                      <span className="truncate text-sm font-semibold text-white">
+                        {player.nickname}
+                      </span>
+                      <PlayerRolesBadges roles={player.roles} compact />
+                    </div>
+                    <div className="text-xs text-slate-400 tabular-nums">
+                      <span>{skillText ?? "MMR/Rank não informado"}</span>
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-400 tabular-nums">
-                    <span>{skillText ?? "MMR/Rank não informado"}</span>
-                  </div>
+
+                  {isLinkedCaptain ? (
+                    <Button
+                      variant={isMyCaptainTurn ? "primary" : "secondary"}
+                      size="sm"
+                      disabled={!isMyCaptainTurn || isPending}
+                      loading={isPending && optimisticPickedId === player.id}
+                      onClick={() =>
+                        handleCaptainPick(player.id, player.nickname)
+                      }
+                      className="shrink-0"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Draftar
+                    </Button>
+                  ) : null}
                 </div>
               );
             })}

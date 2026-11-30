@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
   Crown,
+  LayoutDashboard,
   PauseCircle,
+  Radio,
   Search,
   UserPlus,
   Wifi,
@@ -36,13 +39,11 @@ export function CaptainDraftRoomClient({
   authorizedTeamId,
   teamName,
   teamTag,
-  captainToken,
 }: {
   initialSnapshot: TournamentSnapshotDTO;
   authorizedTeamId: string;
   teamName: string;
   teamTag: string;
-  captainToken: string;
 }) {
   const { snapshot, connectionStatus, clockOffsetMs } = useTournamentStream(
     initialSnapshot.tournament.slug,
@@ -104,7 +105,6 @@ export function CaptainDraftRoomClient({
         tournamentId: snapshot.tournament.id,
         teamId: authorizedTeamId,
         playerId,
-        token: captainToken,
       });
 
       if (!res.ok) {
@@ -132,22 +132,39 @@ export function CaptainDraftRoomClient({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="gold">
-                <Crown className="h-3 w-3" />
+                <Crown className="h-3 w-3" aria-hidden="true" />
                 Sala do Capitão • [{teamTag}] {teamName}
               </Badge>
               {connectionStatus === "open" ? (
                 <Badge variant="live">
-                  <Wifi className="h-3 w-3" />
+                  <Wifi className="h-3 w-3" aria-hidden="true" />
                   SSE Conectado
                 </Badge>
               ) : (
                 <Badge variant="dire">
-                  <WifiOff className="h-3 w-3" />
+                  <WifiOff className="h-3 w-3" aria-hidden="true" />
                   {connectionStatus === "connecting"
                     ? "Conectando..."
                     : "Reconectando..."}
                 </Badge>
               )}
+              <Link
+                href={`/t/${snapshot.tournament.slug}/draft`}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-amber-500/50 hover:text-amber-300 transition-colors"
+              >
+                <Radio className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                Planilha ao Vivo
+              </Link>
+              <Link
+                href="/portal"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-sky-500/50 hover:text-sky-300 transition-colors"
+              >
+                <LayoutDashboard
+                  className="h-3 w-3 text-sky-400"
+                  aria-hidden="true"
+                />
+                Meu Portal
+              </Link>
             </div>
 
             {!draftSession || draftSession.state === "PENDING" ? (
@@ -207,9 +224,12 @@ export function CaptainDraftRoomClient({
               )}
             >
               {draftSession.state === "PAUSED" ? (
-                <PauseCircle className="h-6 w-6 text-slate-400" />
+                <PauseCircle
+                  className="h-6 w-6 text-slate-400"
+                  aria-hidden="true"
+                />
               ) : (
-                <Clock className="h-6 w-6" />
+                <Clock className="h-6 w-6" aria-hidden="true" />
               )}
               <div>
                 <span className="block text-[11px] uppercase tracking-wider opacity-80">
@@ -228,7 +248,10 @@ export function CaptainDraftRoomClient({
             role="alert"
             className="mt-4 flex items-center gap-2 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200"
           >
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle
+              className="h-4 w-4 shrink-0 text-rose-400"
+              aria-hidden="true"
+            />
             <span>{errorMessage}</span>
           </div>
         ) : null}
@@ -238,7 +261,10 @@ export function CaptainDraftRoomClient({
             role="status"
             className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-950/30 px-3.5 py-2.5 text-sm text-emerald-200"
           >
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckCircle2
+              className="h-4 w-4 shrink-0 text-emerald-400"
+              aria-hidden="true"
+            />
             <span>{successMessage}</span>
           </div>
         ) : null}
@@ -312,7 +338,10 @@ export function CaptainDraftRoomClient({
             </div>
 
             <div className="relative w-full sm:w-60">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
               <input
                 type="search"
                 value={searchQuery}
@@ -324,13 +353,18 @@ export function CaptainDraftRoomClient({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div
+            role="group"
+            aria-label="Filtrar por posição"
+            className="flex flex-wrap gap-1.5"
+          >
             {ROLE_FILTERS.map((filter) => {
               const active = roleFilter === filter.value;
               return (
                 <button
                   key={filter.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setRoleFilter(filter.value)}
                   className={cn(
                     "rounded-lg border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
@@ -380,7 +414,7 @@ export function CaptainDraftRoomClient({
                       loading={isPending && optimisticPickedId === player.id}
                       onClick={() => handlePick(player.id, player.nickname)}
                     >
-                      <UserPlus className="h-3.5 w-3.5" />
+                      <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                       Draftar
                     </Button>
                   </div>

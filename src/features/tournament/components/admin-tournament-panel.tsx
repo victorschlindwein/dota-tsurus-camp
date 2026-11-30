@@ -1,12 +1,16 @@
 import { notFound, redirect } from "next/navigation";
 import { getAdminTournamentPanelData } from "@/features/tournament/tournament-queries";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AdminRestrictedNotice } from "./admin-tournament-index";
 import { AdminTournamentPanelClient } from "./admin-tournament-panel-client";
 
 export async function AdminTournamentPanel({ slug }: { slug: string }) {
   const data = await getAdminTournamentPanelData(slug);
-  if (!data.authenticated) {
-    redirect("/admin/login");
+  if (data.authStatus === "UNAUTHENTICATED") {
+    redirect(`/login?redirect=/admin/t/${slug}`);
+  }
+  if (data.authStatus === "FORBIDDEN") {
+    return <AdminRestrictedNotice />;
   }
   if (!data.snapshot) {
     notFound();

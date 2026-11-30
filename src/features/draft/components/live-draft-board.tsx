@@ -1,15 +1,30 @@
 import { notFound } from "next/navigation";
-import { getLiveDraftBoardData } from "@/features/draft/draft-queries";
+import {
+  getLiveDraftBoardData,
+  getLiveDraftViewerContext,
+} from "@/features/draft/draft-queries";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LiveDraftBoardClient } from "./live-draft-board-client";
 
 export async function LiveDraftBoard({ slug }: { slug: string }) {
-  const snapshot = await getLiveDraftBoardData(slug);
+  const [snapshot, viewer] = await Promise.all([
+    getLiveDraftBoardData(slug),
+    getLiveDraftViewerContext(slug),
+  ]);
+
   if (!snapshot) {
     notFound();
   }
 
-  return <LiveDraftBoardClient initialSnapshot={snapshot} />;
+  return (
+    <LiveDraftBoardClient
+      initialSnapshot={snapshot}
+      viewerRole={viewer.role}
+      captainTeamId={viewer.captainTeamId}
+      captainTeamTag={viewer.captainTeamTag}
+      captainTeamName={viewer.captainTeamName}
+    />
+  );
 }
 
 export function LiveDraftBoardSkeleton() {
