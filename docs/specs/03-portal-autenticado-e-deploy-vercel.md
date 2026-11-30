@@ -177,7 +177,20 @@ Na Vercel, cada invocação de Route Handler ou Server Action pode executar em u
        3. Entra em loop de **short-polling coordenado no Upstash Redis** (verifica `GET tournament:{tournamentId}:latest_seq` a cada `500ms`–`1000ms`, emitindo `heartbeat` a cada `15s`) **com encerramento gracioso antes do timeout da Vercel** (ex.: fecha o stream aos `50s` enviando evento `retry: 1000` para o `EventSource` nativo do navegador reconectar automaticamente com `Last-Event-ID` sem perder nenhum evento).
      - _Vantagem:_ Zero conexões TCP persistentes extras, 100% compatível com `@upstash/redis` via REST/HTTP e com o `EventSource` já utilizado no cliente.
 
-### 3.3. Upstash QStash — Timeout de Turno e Auto-Pick Idempotente
+### 3.3. Upstash QStash — Timeout de Turno, Preview URLs e Auto-Pick Idempotente
+
+#### Resolução de URL de Callback e Protection Bypass
+
+Para evitar que deploys de **Preview** na Vercel agendem timeouts apontando para o domínio de produção (`NEXT_PUBLIC_APP_URL`) ou sejam bloqueados pelo _Deployment Protection_:
+
+1. **`normalizeBaseUrl(raw)`:** Normaliza URLs completas (`https://...` / `http://...`) ou hostnames nus da Vercel (`VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`), removendo barras finais.
+2. **`resolveQstashTimeoutUrl(env)`:**
+   - `VERCEL_ENV === "preview"`: prioriza `VERCEL_URL` → `VERCEL_BRANCH_URL` → `NEXT_PUBLIC_APP_URL`.
+   - `VERCEL_ENV === "production"`: prioriza `NEXT_PUBLIC_APP_URL` → `VERCEL_PROJECT_PRODUCTION_URL` → `VERCEL_URL`.
+   - Local (`!VERCEL_ENV` ou `development` / `test`): usa `NEXT_PUBLIC_APP_URL` se configurada; caso contrário retorna `null`.
+   - Compõe `${baseUrl}/api/internal/draft/timeout`.
+3. **`resolveQstashPublishHeaders(env)`:** Quando `VERCEL_AUTOMATION_BYPASS_SECRET` está definido, envia `{ "x-vercel-protection-bypass": secret }` no `client.publishJSON(...)` para atravessar o Vercel Deployment Protection em Preview.
+4. **Verificação multi-URL (`resolveQstashCandidateUrls` + `verifyQstashSignature`):** Extrai URLs candidatas deduplicadas a partir de `x-forwarded-proto` / `x-forwarded-host` / `host`, `request.url` e `resolveQstashTimeoutUrl(env)`, validando a assinatura `Upstash-Signature` contra cada URL candidata única.
 
 #### Fluxo de Agendamento
 
@@ -185,23 +198,26 @@ Na Vercel, cada invocação de Route Handler ou Server Action pode executar em u
    - Calcula-se `turnEndsAt = now + draftPickSeconds * 1000` e `delaySeconds = Math.ceil((turnEndsAt - Date.now()) / 1000)`.
    - Se já houver um `qstashScheduleMessageId` anterior na sessão, opcionalmente chama `qstash.messages.delete(messageId)` (best-effort; a idempotência no banco garante segurança mesmo se falhar).
    - Publica mensagem agendada via `@upstash/qstash` (`Client.publishJSON`):
-     - `url`: `${NEXT_PUBLIC_APP_URL}/api/internal/draft/timeout`
-     - `delay`: `delaySeconds` (ou `notBefore: Math.floor(turnEndsAt / 1000)`)
+     - `url`: `resolveQstashTimeoutUrl()` (`${baseUrl}/api/internal/draft/timeout`)
+     - `headers`: `resolveQstashPublishHeaders()` (inclui `x-vercel-protection-bypass` quando configurado)
+     - `delay`: `delaySeconds`
      - `body`: `{ tournamentId, expectedPickIndex, expectedVersion }`
      - `retries`: `2`
    - Salva o `messageId` retornado em `draft_sessions.qstash_schedule_message_id`.
 
-2. **Endpoint Receptor (`POST /api/internal/draft/timeout`):**
-   - **Autenticação obrigatória:** Verifica assinatura `Upstash-Signature` usando `@upstash/qstash` `Receiver` (`QSTASH_CURRENT_SIGNING_KEY` e `QSTASH_NEXT_SIGNING_KEY`). Requisições sem assinatura válida retornam `401 Unauthorized`.
-   - **Execução Idempotente no Postgres:**
-     - Abre transação no Postgres (`db.transaction`).
-     - Lê `draft_sessions` com `FOR UPDATE` (ou executa `UPDATE` condicional).
-     - Verifica todas as invariantes:
-       - `session.state === "ACTIVE"`
-       - `session.currentPickIndex === expectedPickIndex`
-       - `session.version === expectedVersion` (ou `turnEndsAt !== null && Date.now() >= turnEndsAt - 500`)
-     - Se o capitão já escolheu antes, ou o admin pausou/desfez o pick, a condição falha e o endpoint retorna `200 OK { executed: false, reason: "ALREADY_ADVANCED" }` (evitando retentativas inúteis do QStash e garantindo zero _double-pick_).
-     - Se válido, seleciona jogador `AVAILABLE` (`isCaptain = false`, `teamId IS NULL`), atualiza jogador (`UPDATE players ... WHERE status = 'AVAILABLE'` checando 1 linha afetada), insere `draft_picks`, avança `draft_sessions` (`version = version + 1`, `currentPickIndex + 1`), persiste `tournament_events`, publica no Upstash Redis e agenda o próximo turno no QStash (se não completou).
+2. **Serviço Central de Reconciliação (`reconcileExpiredDraftTurn`):**
+   - Lê `draft_sessions` (`state`, `currentPickIndex`, `turnEndsAt`, `version`) e valida se o draft está `ACTIVE`, se os parâmetros opcionais (`expectedPickIndex`, `expectedVersion`) ainda coincidem e se `now >= turnEndsAt - allowEarlyGraceMs` (retornando `NOT_EXPIRED` sem abrir lock/transação de escrita caso contrário).
+   - Quando expirado, executa `executeAtomicDraftPick({ source: "AUTO_TIMEOUT", tournamentId, expectedPickIndex, expectedVersion, allowEarlyGraceMs })` com `SELECT ... FOR UPDATE` no Postgres.
+   - Se `executed === true`, publica o evento no Upstash Redis (`publishTournamentEvent`), atualiza/agenda o próximo timeout (`applyDraftScheduleTransition`) e revalida os paths Next.js em modo _best-effort_.
+
+3. **Endpoint Receptor QStash (`POST /api/internal/draft/timeout`):**
+   - **Autenticação obrigatória:** Verifica assinatura `Upstash-Signature` usando `@upstash/qstash` `Receiver` (`QSTASH_CURRENT_SIGNING_KEY` e `QSTASH_NEXT_SIGNING_KEY`) contra `candidateUrls: resolveQstashCandidateUrls(request)`. Requisições sem assinatura válida retornam `401 Unauthorized`.
+   - Delega a execução para `reconcileExpiredDraftTurn(tournamentId, { expectedPickIndex, expectedVersion, allowEarlyGraceMs: 500 })`.
+   - Se `!reconciled`, retorna `200 OK { executed: false, reason }` (evitando retentativas inúteis do QStash e garantindo zero _double-pick_).
+
+4. **Fallback e Reconciliação Contínua (SSE + Endpoint Sob Demanda):**
+   - **SSE (`GET /api/tournaments/[slug]/events`):** Rastreia `activeTurnEndsAt` durante toda a conexão (inicializado pelo snapshot, pelos eventos incrementais ou por consulta direta a `draft_sessions` na reconexão) e, após o resync inicial e a cada ciclo de polling (`POLL_INTERVAL_MS`), aciona `reconcileExpiredDraftTurn(tournament.id, { allowEarlyGraceMs: 0 })` sempre que `Date.now() >= activeTurnEndsAt`.
+   - **Endpoint Sob Demanda (`POST /api/tournaments/[slug]/draft/reconcile`):** Aceita body JSON opcional (`{ expectedPickIndex?, expectedVersion? }`), localiza o torneio por `slug` e executa `reconcileExpiredDraftTurn(tournament.id, { expectedPickIndex, expectedVersion, allowEarlyGraceMs: 0 })`, retornando `200 OK` com `Cache-Control: no-store`. Garante que nenhum draft trave em `00s` mesmo sem QStash configurado (desenvolvimento local) ou em caso de atraso/bloqueio de webhook.
 
 ---
 
@@ -252,19 +268,20 @@ Na Vercel, cada invocação de Route Handler ou Server Action pode executar em u
 
 ### 5.1. Variáveis de Ambiente Obrigatórias (Vercel)
 
-| Variável                     | Descrição                                                                                                   | Obrigatória |
-| :--------------------------- | :---------------------------------------------------------------------------------------------------------- | :---------- |
-| `DATABASE_URL`               | Connection string do Neon Postgres (`postgresql://...?sslmode=require`)                                     | Sim         |
-| `SESSION_SECRET`             | Segredo aleatório (>= 32 bytes) para assinar cookies/sessões                                                | Sim         |
-| `UPSTASH_REDIS_REST_URL`     | URL REST do Upstash Redis                                                                                   | Sim         |
-| `UPSTASH_REDIS_REST_TOKEN`   | Token REST do Upstash Redis                                                                                 | Sim         |
-| `QSTASH_URL`                 | Endpoint do QStash (padrão `https://qstash.upstash.io`)                                                     | Sim         |
-| `QSTASH_TOKEN`               | Token de publicação do Upstash QStash                                                                       | Sim         |
-| `QSTASH_CURRENT_SIGNING_KEY` | Chave atual de verificação de assinatura `Upstash-Signature`                                                | Sim         |
-| `QSTASH_NEXT_SIGNING_KEY`    | Chave secundária (rotação) do QStash                                                                        | Sim         |
-| `NEXT_PUBLIC_APP_URL`        | URL pública da aplicação na Vercel (ex.: `https://tsurus-camp.vercel.app`) para compor o callback do QStash | Sim         |
-| `SEED_ADMIN_USERNAME`        | Username do admin inicial criado pelo seed (opcional; padrão `admin` em dev)                                | Opcional    |
-| `SEED_ADMIN_PASSWORD`        | Senha do admin inicial criado pelo seed                                                                     | Opcional    |
+| Variável                          | Descrição                                                                                                                                        | Obrigatória |
+| :-------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
+| `DATABASE_URL`                    | Connection string do Neon Postgres (`postgresql://...?sslmode=require`)                                                                          | Sim         |
+| `SESSION_SECRET`                  | Segredo aleatório (>= 32 bytes) para assinar cookies/sessões                                                                                     | Sim         |
+| `UPSTASH_REDIS_REST_URL`          | URL REST do Upstash Redis                                                                                                                        | Sim         |
+| `UPSTASH_REDIS_REST_TOKEN`        | Token REST do Upstash Redis                                                                                                                      | Sim         |
+| `QSTASH_URL`                      | Endpoint do QStash (padrão `https://qstash.upstash.io`)                                                                                          | Sim         |
+| `QSTASH_TOKEN`                    | Token de publicação do Upstash QStash                                                                                                            | Sim         |
+| `QSTASH_CURRENT_SIGNING_KEY`      | Chave atual de verificação de assinatura `Upstash-Signature`                                                                                     | Sim         |
+| `QSTASH_NEXT_SIGNING_KEY`         | Chave secundária (rotação) do QStash                                                                                                             | Sim         |
+| `NEXT_PUBLIC_APP_URL`             | URL pública da aplicação na Vercel (ex.: `https://tsurus-camp.vercel.app`) para compor o callback do QStash                                      | Sim         |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Segredo de _Protection Bypass for Automation_ da Vercel enviado no header `x-vercel-protection-bypass` das chamadas QStash em Preview protegidos | Opcional    |
+| `SEED_ADMIN_USERNAME`             | Username do admin inicial criado pelo seed (opcional; padrão `admin` em dev)                                                                     | Opcional    |
+| `SEED_ADMIN_PASSWORD`             | Senha do admin inicial criado pelo seed                                                                                                          | Opcional    |
 
 ### 5.2. Plano de Execução em Ondas (Tarefas Isoladas por Camada)
 

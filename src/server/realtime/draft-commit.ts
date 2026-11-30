@@ -72,6 +72,7 @@ export type CommitPickInput =
       tournamentId: string;
       expectedPickIndex: number;
       expectedVersion?: number;
+      allowEarlyGraceMs?: number;
     };
 
 function normalizeRoles(roles: unknown): PlayerRole[] {
@@ -122,13 +123,14 @@ export async function executeAtomicDraftPick(
     const nextVersion = session.version + 1;
 
     if (input.source === "AUTO_TIMEOUT") {
+      const graceMs = Math.max(0, input.allowEarlyGraceMs ?? 500);
       if (
         session.state !== "ACTIVE" ||
         session.currentPickIndex !== input.expectedPickIndex ||
         (input.expectedVersion !== undefined &&
           session.version !== input.expectedVersion) ||
         session.turnEndsAt === null ||
-        now < session.turnEndsAt - 500
+        now < session.turnEndsAt - graceMs
       ) {
         return {
           executed: false,
