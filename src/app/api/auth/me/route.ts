@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import { getCurrentSession } from "@/server/auth/session";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const session = await getCurrentSession();
+  if (!session) {
+    return NextResponse.json({ user: null }, { status: 401 });
+  }
+
+  return NextResponse.json(
+    {
+      user: {
+        userId: session.userId,
+        username: session.username,
+        displayName: session.displayName,
+        role: session.role,
+        isActive: session.isActive,
+        mustChangePassword: session.mustChangePassword,
+      },
+    },
+    { status: 200 },
+  );
+}
