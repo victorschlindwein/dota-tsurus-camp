@@ -62,7 +62,7 @@
       "id": "SPEC08-02",
       "spec": "docs/specs/08-simulador-draft-ranking.md",
       "title": "Tela interativa /tournaments/[slug]/mock-draft e visualização do Ranking de Simulações",
-      "passes": false
+      "passes": true
     }
   ]
 }

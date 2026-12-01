@@ -16,6 +16,7 @@ export function TournamentNavTabs({
   const tabs = [
     { href: `/t/${slug}`, label: "Visão Geral", exact: true },
     { href: `/t/${slug}/draft`, label: "Planilha de Draft", exact: false },
+    { href: `/t/${slug}/mock-draft`, label: "Mock Draft", exact: false },
     { href: `/t/${slug}/bracket`, label: "Grupos & Playoffs", exact: false },
     { href: `/t/${slug}/predictions`, label: "Bolão & Ranking", exact: false },
     ...(showCaptainTab
