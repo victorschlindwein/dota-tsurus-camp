@@ -10,6 +10,7 @@ import {
   pgTable,
   serial,
   text,
+  timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { PlayerRole } from "../../types/domain.ts";
@@ -353,5 +354,31 @@ export const tournamentEvents = pgTable(
   },
   (table) => [
     uniqueIndex("uq_tournament_events_seq").on(table.tournamentId, table.seq),
+  ],
+);
+
+export const draftChatMessages = pgTable(
+  "draft_chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_draft_chat_tournament_created").on(
+      table.tournamentId,
+      table.createdAt,
+      table.id,
+    ),
+    check(
+      "chk_draft_chat_content_len",
+      sql`char_length(${table.content}) BETWEEN 1 AND 280`,
+    ),
   ],
 );

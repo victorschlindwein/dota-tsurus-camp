@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDraftTimeoutFallback } from "./use-draft-timeout-fallback";
 import type { PlayerDTO, TeamDTO } from "@/types/domain";
 import type {
+  DraftChatMessageDTO,
   DraftPickDTO,
   MatchDTO,
   TournamentLiveEvent,
@@ -158,6 +159,7 @@ function reduceSnapshotEvent(
         availablePool: payload.availablePool,
       };
 
+    case "DRAFT_CHAT_MESSAGE":
     case "heartbeat":
       return prev;
   }
@@ -168,6 +170,7 @@ export interface UseTournamentStreamResult {
   connectionStatus: StreamConnectionStatus;
   clockOffsetMs: number;
   lastCommittedPick: DraftPickDTO | null;
+  lastChatMessage: DraftChatMessageDTO | null;
   resync: () => void;
 }
 
@@ -182,6 +185,8 @@ export function useTournamentStream(
   const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
   const [lastCommittedPick, setLastCommittedPick] =
     useState<DraftPickDTO | null>(null);
+  const [lastChatMessage, setLastChatMessage] =
+    useState<DraftChatMessageDTO | null>(null);
   const [streamGeneration, setStreamGeneration] = useState(0);
 
   const lastSeqRef = useRef<number>(0);
@@ -237,6 +242,8 @@ export function useTournamentStream(
         }, 5000);
       } else if (payload.type === "draft_corrected") {
         setLastCommittedPick(null);
+      } else if (payload.type === "DRAFT_CHAT_MESSAGE") {
+        setLastChatMessage(payload.message);
       }
 
       setSnapshot((prev) => reduceSnapshotEvent(prev, payload));
@@ -284,6 +291,7 @@ export function useTournamentStream(
     connectionStatus,
     clockOffsetMs,
     lastCommittedPick,
+    lastChatMessage,
     resync,
   };
 }

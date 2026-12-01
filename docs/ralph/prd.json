@@ -32,7 +32,7 @@
       "id": "SPEC06-01",
       "spec": "docs/specs/06-chat-ao-vivo-draft.md",
       "title": "Tabela draft_chat_messages, migration e rotas GET/POST /api/tournaments/[slug]/draft/chat com Redis/SSE",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC06-02",
