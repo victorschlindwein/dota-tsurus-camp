@@ -10,6 +10,7 @@ import {
   pgTable,
   serial,
   text,
+  timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { PlayerRole } from "../../types/domain.ts";
@@ -69,6 +70,11 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: userRoleEnum("role").notNull().default("MEMBER"),
   displayName: text("display_name").notNull(),
+  steamId64: text("steam_id64").unique(),
+  steamPersonaName: text("steam_persona_name"),
+  steamAvatarUrl: text("steam_avatar_url"),
+  dotaRankTier: integer("dota_rank_tier"),
+  steamSyncedAt: timestamp("steam_synced_at", { mode: "date" }),
   isActive: boolean("is_active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),

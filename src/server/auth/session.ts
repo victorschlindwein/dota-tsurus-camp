@@ -18,6 +18,11 @@ export interface AuthSession {
   role: UserRole;
   isActive: boolean;
   mustChangePassword: boolean;
+  steamId64: string | null;
+  steamPersonaName: string | null;
+  steamAvatarUrl: string | null;
+  dotaRankTier: number | null;
+  steamSyncedAt: number | null;
 }
 
 export type AuthCheckResult =
@@ -107,6 +112,11 @@ export async function getCurrentSession(): Promise<AuthSession | null> {
       role: users.role,
       isActive: users.isActive,
       mustChangePassword: users.mustChangePassword,
+      steamId64: users.steamId64,
+      steamPersonaName: users.steamPersonaName,
+      steamAvatarUrl: users.steamAvatarUrl,
+      dotaRankTier: users.dotaRankTier,
+      steamSyncedAt: users.steamSyncedAt,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
@@ -131,6 +141,11 @@ export async function getCurrentSession(): Promise<AuthSession | null> {
     role: row.role,
     isActive: row.isActive,
     mustChangePassword: row.mustChangePassword,
+    steamId64: row.steamId64 ?? null,
+    steamPersonaName: row.steamPersonaName ?? null,
+    steamAvatarUrl: row.steamAvatarUrl ?? null,
+    dotaRankTier: row.dotaRankTier ?? null,
+    steamSyncedAt: row.steamSyncedAt ? row.steamSyncedAt.getTime() : null,
   };
 }
 

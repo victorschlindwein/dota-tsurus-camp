@@ -3,6 +3,10 @@ import { LayoutDashboard, LogIn, Shield, Swords, Users } from "lucide-react";
 import { getCurrentSession } from "@/server/auth/session";
 import { LogoutButtonClient } from "@/features/auth/components/logout-button-client";
 import { UserRoleBadge } from "@/features/auth/components/user-role-badge";
+import {
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function SiteBrand() {
@@ -84,10 +88,21 @@ export async function SiteHeader() {
               ) : null}
 
               <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0e1522] px-2.5 py-1">
+                {session.steamAvatarUrl ? (
+                  <SteamAvatar
+                    avatarUrl={session.steamAvatarUrl}
+                    size="xs"
+                    priority
+                    alt=""
+                  />
+                ) : null}
                 <UserRoleBadge role={session.role} />
                 <span className="max-w-32 truncate text-xs font-medium text-slate-200">
                   {session.displayName}
                 </span>
+                {session.dotaRankTier ? (
+                  <DotaMedalBadge rankTier={session.dotaRankTier} compact />
+                ) : null}
               </div>
 
               <LogoutButtonClient />

@@ -27,6 +27,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PlayerRolesBadges, formatPlayerSkillMeta } from "./role-badge";
+import {
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
 import type { TournamentSnapshotDTO } from "@/types/realtime";
 
 export function CaptainDraftRoomClient({
@@ -306,8 +310,20 @@ export function CaptainDraftRoomClient({
                     ) : null}
                   </div>
                   {member ? (
-                    <div className="font-semibold text-white text-sm">
-                      {member.nickname}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {member.steamAvatarUrl ? (
+                          <SteamAvatar
+                            avatarUrl={member.steamAvatarUrl}
+                            size="xs"
+                            alt=""
+                          />
+                        ) : null}
+                        <span className="truncate font-semibold text-white text-sm">
+                          {member.nickname}
+                        </span>
+                      </div>
+                      <DotaMedalBadge rankTier={member.dotaRankTier} compact />
                     </div>
                   ) : (
                     <div className="text-slate-500">Vaga aberta</div>
@@ -358,9 +374,20 @@ export function CaptainDraftRoomClient({
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
+                        {player.steamAvatarUrl ? (
+                          <SteamAvatar
+                            avatarUrl={player.steamAvatarUrl}
+                            size="sm"
+                            alt=""
+                          />
+                        ) : null}
                         <span className="truncate font-semibold text-white text-sm">
                           {player.nickname}
                         </span>
+                        <DotaMedalBadge
+                          rankTier={player.dotaRankTier}
+                          compact
+                        />
                         <PlayerRolesBadges roles={player.roles} compact />
                       </div>
                       <p className="text-xs text-slate-400 tabular-nums">

@@ -34,6 +34,10 @@ import {
   PlayerRolesBadges,
   formatPlayerSkillMeta,
 } from "./role-badge";
+import {
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
 import type { UserRole } from "@/types/domain";
 import type { DraftPickDTO, TournamentSnapshotDTO } from "@/types/realtime";
 
@@ -464,10 +468,25 @@ export function LiveDraftBoardClient({
                       </div>
                       {captain ? (
                         <div className="space-y-1.5">
-                          <span className="block truncate text-sm font-semibold text-white">
-                            {captain.nickname}
-                          </span>
-                          <PlayerRolesBadges roles={captain.roles} compact />
+                          <div className="flex items-center gap-2 min-w-0">
+                            {captain.steamAvatarUrl ? (
+                              <SteamAvatar
+                                avatarUrl={captain.steamAvatarUrl}
+                                size="sm"
+                                alt=""
+                              />
+                            ) : null}
+                            <span className="block truncate text-sm font-semibold text-white">
+                              {captain.nickname}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <DotaMedalBadge
+                              rankTier={captain.dotaRankTier}
+                              compact
+                            />
+                            <PlayerRolesBadges roles={captain.roles} compact />
+                          </div>
                           <p className="text-[11px] text-slate-400 tabular-nums">
                             {formatPlayerSkillMeta(
                               captain.mmr,
@@ -546,13 +565,28 @@ export function LiveDraftBoardClient({
 
                             {rosterPlayer ? (
                               <div className="space-y-1.5">
-                                <span className="block truncate text-sm font-semibold text-slate-100">
-                                  {rosterPlayer.nickname}
-                                </span>
-                                <PlayerRolesBadges
-                                  roles={rosterPlayer.roles}
-                                  compact
-                                />
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {rosterPlayer.steamAvatarUrl ? (
+                                    <SteamAvatar
+                                      avatarUrl={rosterPlayer.steamAvatarUrl}
+                                      size="xs"
+                                      alt=""
+                                    />
+                                  ) : null}
+                                  <span className="block truncate text-sm font-semibold text-slate-100">
+                                    {rosterPlayer.nickname}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <DotaMedalBadge
+                                    rankTier={rosterPlayer.dotaRankTier}
+                                    compact
+                                  />
+                                  <PlayerRolesBadges
+                                    roles={rosterPlayer.roles}
+                                    compact
+                                  />
+                                </div>
                                 <p className="text-[11px] text-slate-400 tabular-nums">
                                   {skillText ?? "Sem MMR/Rank"}
                                 </p>
@@ -617,10 +651,18 @@ export function LiveDraftBoardClient({
                   className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#090e18] p-3"
                 >
                   <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-start gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {player.steamAvatarUrl ? (
+                        <SteamAvatar
+                          avatarUrl={player.steamAvatarUrl}
+                          size="sm"
+                          alt=""
+                        />
+                      ) : null}
                       <span className="truncate text-sm font-semibold text-white">
                         {player.nickname}
                       </span>
+                      <DotaMedalBadge rankTier={player.dotaRankTier} compact />
                       <PlayerRolesBadges roles={player.roles} compact />
                     </div>
                     <div className="text-xs text-slate-400 tabular-nums">

@@ -3,6 +3,10 @@ import { notFound } from "next/navigation";
 import { Crown, Radio, Trophy, Users } from "lucide-react";
 import { getTournamentSnapshot } from "@/features/tournament/tournament-queries";
 import { PlayerRolesBadges } from "@/features/draft/components/role-badge";
+import {
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -112,11 +116,27 @@ export async function TournamentOverview({ slug }: { slug: string }) {
                   <div className="space-y-1.5">
                     {captain ? (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs">
-                        <span className="flex items-center gap-1.5 font-semibold text-amber-200">
-                          <Crown className="h-3.5 w-3.5 text-amber-400" />
-                          {captain.nickname}
+                        <span className="flex items-center gap-1.5 font-semibold text-amber-200 min-w-0">
+                          {captain.steamAvatarUrl ? (
+                            <SteamAvatar
+                              avatarUrl={captain.steamAvatarUrl}
+                              size="xs"
+                              alt=""
+                            />
+                          ) : null}
+                          <Crown
+                            className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{captain.nickname}</span>
                         </span>
-                        <PlayerRolesBadges roles={captain.roles} compact />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <DotaMedalBadge
+                            rankTier={captain.dotaRankTier}
+                            compact
+                          />
+                          <PlayerRolesBadges roles={captain.roles} compact />
+                        </div>
                       </div>
                     ) : (
                       <div className="rounded-lg border border-dashed border-slate-700 px-3 py-1.5 text-xs text-slate-500">
@@ -131,10 +151,23 @@ export async function TournamentOverview({ slug }: { slug: string }) {
                           key={player.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#090e18] px-3 py-1.5 text-xs"
                         >
-                          <span className="font-medium text-slate-200">
-                            {player.nickname}
+                          <span className="flex items-center gap-1.5 font-medium text-slate-200 min-w-0">
+                            {player.steamAvatarUrl ? (
+                              <SteamAvatar
+                                avatarUrl={player.steamAvatarUrl}
+                                size="xs"
+                                alt=""
+                              />
+                            ) : null}
+                            <span className="truncate">{player.nickname}</span>
                           </span>
-                          <PlayerRolesBadges roles={player.roles} compact />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <DotaMedalBadge
+                              rankTier={player.dotaRankTier}
+                              compact
+                            />
+                            <PlayerRolesBadges roles={player.roles} compact />
+                          </div>
                         </div>
                       ))}
                   </div>
