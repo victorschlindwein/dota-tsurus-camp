@@ -14,6 +14,7 @@ import {
 import { requireAdmin } from "@/server/auth/admin";
 import { requireCaptainForTeam } from "@/server/auth/session";
 import { executeAtomicDraftPick } from "@/server/realtime/draft-commit";
+import { reconcileExpiredDraftTurn } from "@/server/realtime/draft-reconcile";
 import {
   applyDraftScheduleTransition,
   cancelDraftTimeout,
@@ -435,40 +436,9 @@ export async function submitCaptainPickAction(
 
   if (!outcome.executed) {
     if (outcome.code === "TURN_EXPIRED") {
-      const [currentSession] = await db
-        .select({
-          currentPickIndex: draftSessions.currentPickIndex,
-          version: draftSessions.version,
-        })
-        .from(draftSessions)
-        .where(eq(draftSessions.tournamentId, parsed.data.tournamentId))
-        .limit(1);
-
-      if (currentSession) {
-        const autoOutcome = await executeAtomicDraftPick({
-          source: "AUTO_TIMEOUT",
-          tournamentId: parsed.data.tournamentId,
-          expectedPickIndex: currentSession.currentPickIndex,
-          expectedVersion: currentSession.version,
-        });
-        if (autoOutcome.executed) {
-          await publishTournamentEvent(
-            parsed.data.tournamentId,
-            autoOutcome.event,
-          );
-          await applyDraftScheduleTransition({
-            tournamentId: parsed.data.tournamentId,
-            previousMessageId: autoOutcome.previousQstashMessageId,
-            nextState: autoOutcome.completed
-              ? "COMPLETED"
-              : autoOutcome.draftSession.state,
-            expectedPickIndex: autoOutcome.nextPickIndex,
-            expectedVersion: autoOutcome.nextVersion,
-            turnEndsAt: autoOutcome.nextTurnEndsAt,
-          });
-          revalidateDraftAndTournamentPaths(autoOutcome.tournamentSlug);
-        }
-      }
+      await reconcileExpiredDraftTurn(parsed.data.tournamentId, {
+        allowEarlyGraceMs: 0,
+      });
     }
     return { ok: false, code: outcome.code, error: outcome.error };
   }

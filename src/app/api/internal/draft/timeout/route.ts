@@ -1,12 +1,10 @@
-import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { executeAtomicDraftPick } from "@/server/realtime/draft-commit";
+import { reconcileExpiredDraftTurn } from "@/server/realtime/draft-reconcile";
 import {
-  applyDraftScheduleTransition,
+  resolveQstashCandidateUrls,
   verifyQstashSignature,
 } from "@/server/realtime/qstash-scheduler";
-import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,18 +15,6 @@ const draftTimeoutPayloadSchema = z.object({
   expectedVersion: z.number().int().min(1),
 });
 
-function safeRevalidateTournamentPaths(slug: string): void {
-  try {
-    revalidatePath("/");
-    revalidatePath(`/t/${slug}`);
-    revalidatePath(`/t/${slug}/draft`);
-    revalidatePath(`/t/${slug}/bracket`);
-    revalidatePath(`/admin/t/${slug}`);
-  } catch {
-    // Revalidation is best-effort inside webhook handlers
-  }
-}
-
 export async function POST(request: Request) {
   const rawBody = await request.text();
   const signature =
@@ -38,6 +24,7 @@ export async function POST(request: Request) {
   const isSignatureValid = await verifyQstashSignature({
     signature,
     body: rawBody,
+    candidateUrls: resolveQstashCandidateUrls(request),
   });
 
   if (!isSignatureValid) {
@@ -64,38 +51,24 @@ export async function POST(request: Request) {
 
   const { tournamentId, expectedPickIndex, expectedVersion } = parsed.data;
 
-  const outcome = await executeAtomicDraftPick({
-    source: "AUTO_TIMEOUT",
-    tournamentId,
+  const result = await reconcileExpiredDraftTurn(tournamentId, {
     expectedPickIndex,
     expectedVersion,
+    allowEarlyGraceMs: 500,
   });
 
-  if (!outcome.executed) {
+  if (!result.reconciled) {
     return NextResponse.json(
-      { executed: false, reason: outcome.code },
+      { executed: false, reason: result.reason },
       { status: 200 },
     );
   }
 
-  await publishTournamentEvent(tournamentId, outcome.event);
-
-  await applyDraftScheduleTransition({
-    tournamentId,
-    previousMessageId: outcome.previousQstashMessageId,
-    nextState: outcome.completed ? "COMPLETED" : outcome.draftSession.state,
-    expectedPickIndex: outcome.nextPickIndex,
-    expectedVersion: outcome.nextVersion,
-    turnEndsAt: outcome.nextTurnEndsAt,
-  });
-
-  safeRevalidateTournamentPaths(outcome.tournamentSlug);
-
   return NextResponse.json(
     {
       executed: true,
-      completed: outcome.completed,
-      nextPickIndex: outcome.nextPickIndex,
+      completed: result.completed,
+      nextPickIndex: result.nextPickIndex,
     },
     { status: 200 },
   );

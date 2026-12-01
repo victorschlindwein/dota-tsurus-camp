@@ -29,12 +29,128 @@ export function calculateQstashDelaySeconds(
   return Math.max(1, Math.ceil((turnEndsAt - now) / 1000));
 }
 
+export function normalizeBaseUrl(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+
+  let candidate = trimmed;
+  if (!/^https?:\/\//i.test(candidate)) {
+    if (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(candidate)) {
+      return null;
+    }
+    const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(
+      candidate,
+    );
+    candidate = `${isLocalHost ? "http" : "https"}://${candidate}`;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    const cleanPath =
+      parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveQstashTimeoutUrl(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  const appUrl = env.NEXT_PUBLIC_APP_URL?.trim();
-  if (!appUrl) return null;
-  return `${appUrl.replace(/\/+$/, "")}${DRAFT_TIMEOUT_PATH}`;
+  let rawCandidates: Array<string | undefined>;
+
+  if (env.VERCEL_ENV === "preview") {
+    rawCandidates = [
+      env.VERCEL_URL,
+      env.VERCEL_BRANCH_URL,
+      env.NEXT_PUBLIC_APP_URL,
+    ];
+  } else if (env.VERCEL_ENV === "production") {
+    rawCandidates = [
+      env.NEXT_PUBLIC_APP_URL,
+      env.VERCEL_PROJECT_PRODUCTION_URL,
+      env.VERCEL_URL,
+    ];
+  } else {
+    rawCandidates = [env.NEXT_PUBLIC_APP_URL];
+  }
+
+  for (const candidate of rawCandidates) {
+    const baseUrl = normalizeBaseUrl(candidate);
+    if (baseUrl) {
+      return `${baseUrl}${DRAFT_TIMEOUT_PATH}`;
+    }
+  }
+
+  return null;
+}
+
+export function resolveQstashPublishHeaders(
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string> | undefined {
+  const secret = env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
+  if (!secret) {
+    return undefined;
+  }
+  return { "x-vercel-protection-bypass": secret };
+}
+
+export function resolveQstashCandidateUrls(
+  request: Request,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const candidates = new Set<string>();
+  let pathname = DRAFT_TIMEOUT_PATH;
+  let search = "";
+  let fallbackProto = "https";
+
+  try {
+    const parsedRequestUrl = new URL(request.url);
+    if (parsedRequestUrl.pathname) {
+      pathname = parsedRequestUrl.pathname;
+    }
+    search = parsedRequestUrl.search;
+    fallbackProto = parsedRequestUrl.protocol.replace(":", "") || "https";
+    candidates.add(`${parsedRequestUrl.origin}${pathname}${search}`);
+    if (search) {
+      candidates.add(`${parsedRequestUrl.origin}${pathname}`);
+    }
+  } catch {
+    // Fallback to default DRAFT_TIMEOUT_PATH if request.url is malformed
+  }
+
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  const proto = forwardedProto || fallbackProto || "https";
+
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const host = request.headers.get("host")?.split(",")[0]?.trim();
+
+  for (const candidateHost of [forwardedHost, host]) {
+    if (!candidateHost) continue;
+    const base = normalizeBaseUrl(`${proto}://${candidateHost}`);
+    if (base) {
+      candidates.add(`${base}${pathname}${search}`);
+      if (search) {
+        candidates.add(`${base}${pathname}`);
+      }
+    }
+  }
+
+  const envTimeoutUrl = resolveQstashTimeoutUrl(env);
+  if (envTimeoutUrl) {
+    candidates.add(envTimeoutUrl);
+  }
+
+  return Array.from(candidates);
 }
 
 export function getQstashClient(
@@ -116,12 +232,14 @@ export async function scheduleDraftTimeout(
   }
 
   const delay = calculateQstashDelaySeconds(params.turnEndsAt);
+  const headers = resolveQstashPublishHeaders();
 
   try {
     const res = await client.publishJSON({
       url: targetUrl,
       delay,
       retries: 2,
+      ...(headers ? { headers } : {}),
       body: {
         tournamentId: params.tournamentId,
         expectedPickIndex: params.expectedPickIndex,
@@ -195,6 +313,7 @@ export interface VerifyQstashSignatureParams {
   signature: string | null | undefined;
   body: string;
   url?: string;
+  candidateUrls?: string[];
   env?: Record<string, string | undefined>;
 }
 
@@ -205,6 +324,7 @@ export async function verifyQstashSignature({
   signature,
   body,
   url,
+  candidateUrls,
   env = process.env,
 }: VerifyQstashSignatureParams): Promise<boolean> {
   const sig = signature?.trim();
@@ -218,21 +338,46 @@ export async function verifyQstashSignature({
     return false;
   }
 
-  const resolvedUrl = url ?? resolveQstashTimeoutUrl(env) ?? undefined;
   const receiver = new Receiver({
     currentSigningKey,
     nextSigningKey,
     devMode: false,
   });
 
-  try {
-    const valid = await receiver.verify({
-      signature: sig,
-      body,
-      ...(resolvedUrl ? { url: resolvedUrl } : {}),
-    });
-    return Boolean(valid);
-  } catch {
-    return false;
+  const uniqueUrls = Array.from(
+    new Set(
+      [url, ...(candidateUrls ?? []), resolveQstashTimeoutUrl(env)]
+        .map((entry) => entry?.trim())
+        .filter((entry): entry is string => Boolean(entry)),
+    ),
+  );
+
+  if (uniqueUrls.length === 0) {
+    try {
+      const valid = await receiver.verify({
+        signature: sig,
+        body,
+      });
+      return Boolean(valid);
+    } catch {
+      return false;
+    }
   }
+
+  for (const candidateUrl of uniqueUrls) {
+    try {
+      const valid = await receiver.verify({
+        signature: sig,
+        body,
+        url: candidateUrl,
+      });
+      if (valid) {
+        return true;
+      }
+    } catch {
+      // Try next candidate URL
+    }
+  }
+
+  return false;
 }

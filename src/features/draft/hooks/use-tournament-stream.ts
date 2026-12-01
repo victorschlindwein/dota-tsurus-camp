@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useDraftTimeoutFallback } from "./use-draft-timeout-fallback";
 import type { PlayerDTO, TeamDTO } from "@/types/domain";
 import type {
   DraftPickDTO,
@@ -269,6 +270,14 @@ export function useTournamentStream(
       }
     };
   }, []);
+
+  useDraftTimeoutFallback({
+    slug,
+    draftSession: snapshot.draftSession,
+    clockOffsetMs,
+    connectionStatus,
+    onReconciled: resync,
+  });
 
   return {
     snapshot,

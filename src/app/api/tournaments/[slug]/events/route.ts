@@ -1,6 +1,11 @@
 import { and, asc, eq, gt } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { tournamentEvents, tournaments } from "@/server/db/schema";
+import {
+  draftSessions,
+  tournamentEvents,
+  tournaments,
+} from "@/server/db/schema";
+import { reconcileExpiredDraftTurn } from "@/server/realtime/draft-reconcile";
 import { getLatestTournamentSeqFromRedis } from "@/server/realtime/redis-pubsub";
 import {
   buildTournamentSnapshotById,
@@ -18,6 +23,30 @@ const GRACEFUL_CLOSE_MS = 50_000;
 
 function encodeSSEEvent(event: TournamentLiveEvent): string {
   return `id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+function extractActiveTurnEndsAtFromSession(
+  session: { state: string; turnEndsAt: number | null } | null | undefined,
+): number | null {
+  if (!session || session.state !== "ACTIVE") {
+    return null;
+  }
+  return session.turnEndsAt;
+}
+
+function extractActiveTurnEndsAtFromEvent(
+  event: TournamentLiveEvent,
+): number | null | undefined {
+  switch (event.type) {
+    case "sync_snapshot":
+      return extractActiveTurnEndsAtFromSession(event.snapshot.draftSession);
+    case "draft_state_changed":
+    case "draft_pick_committed":
+    case "draft_corrected":
+      return extractActiveTurnEndsAtFromSession(event.draftSession);
+    default:
+      return undefined;
+  }
 }
 
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -104,6 +133,43 @@ export async function GET(
         const startedAt = Date.now();
         let lastSentSeq = 0;
         let lastHeartbeatAt = startedAt;
+        let activeTurnEndsAt: number | null = null;
+        let hasTurnEndsAtFromResync = false;
+        let knownMinRemoteSeq = 0;
+
+        const sendLiveEvent = (event: TournamentLiveEvent): boolean => {
+          if (!sendRaw(encodeSSEEvent(event))) {
+            return false;
+          }
+          const nextTurnEndsAt = extractActiveTurnEndsAtFromEvent(event);
+          if (nextTurnEndsAt !== undefined) {
+            activeTurnEndsAt = nextTurnEndsAt;
+            hasTurnEndsAtFromResync = true;
+          }
+          return true;
+        };
+
+        const reconcileIfExpired = async (): Promise<void> => {
+          if (activeTurnEndsAt === null || Date.now() < activeTurnEndsAt) {
+            return;
+          }
+          try {
+            const result = await reconcileExpiredDraftTurn(tournament.id, {
+              allowEarlyGraceMs: 0,
+            });
+            if (result.reconciled) {
+              activeTurnEndsAt = result.nextTurnEndsAt;
+              knownMinRemoteSeq = Math.max(knownMinRemoteSeq, result.event.seq);
+            } else if (result.reason !== "NOT_EXPIRED") {
+              activeTurnEndsAt = result.activeTurnEndsAt;
+            }
+          } catch (error) {
+            console.error(
+              `[sse] Failed to reconcile expired draft turn for tournament=${tournament.slug}:`,
+              error,
+            );
+          }
+        };
 
         // Configure native EventSource auto-reconnect backoff
         sendRaw("retry: 1000\n\n");
@@ -115,14 +181,12 @@ export async function GET(
           if (parsedLastSeq === latestSeq) {
             usedIncrementalResync = true;
             lastSentSeq = latestSeq;
-            sendRaw(
-              encodeSSEEvent({
-                seq: latestSeq,
-                serverTime: Date.now(),
-                tournamentId: tournament.id,
-                type: "heartbeat",
-              }),
-            );
+            sendLiveEvent({
+              seq: latestSeq,
+              serverTime: Date.now(),
+              tournamentId: tournament.id,
+              type: "heartbeat",
+            });
           } else {
             const missedRows = await db
               .select({
@@ -144,7 +208,7 @@ export async function GET(
             ) {
               usedIncrementalResync = true;
               for (const row of missedRows) {
-                if (!sendRaw(encodeSSEEvent(row.payload))) break;
+                if (!sendLiveEvent(row.payload)) break;
                 lastSentSeq = row.seq;
               }
             }
@@ -156,17 +220,27 @@ export async function GET(
           if (snapshot) {
             const snapshotSeq = await getLatestEventSeq(tournament.id);
             lastSentSeq = snapshotSeq;
-            sendRaw(
-              encodeSSEEvent({
-                seq: snapshotSeq,
-                serverTime: Date.now(),
-                tournamentId: tournament.id,
-                type: "sync_snapshot",
-                snapshot,
-              }),
-            );
+            sendLiveEvent({
+              seq: snapshotSeq,
+              serverTime: Date.now(),
+              tournamentId: tournament.id,
+              type: "sync_snapshot",
+              snapshot,
+            });
           }
+        } else if (!hasTurnEndsAtFromResync) {
+          const [sessionRow] = await db
+            .select({
+              state: draftSessions.state,
+              turnEndsAt: draftSessions.turnEndsAt,
+            })
+            .from(draftSessions)
+            .where(eq(draftSessions.tournamentId, tournament.id))
+            .limit(1);
+          activeTurnEndsAt = extractActiveTurnEndsAtFromSession(sessionRow);
         }
+
+        await reconcileIfExpired();
 
         while (!closed && !abortController.signal.aborted) {
           const now = Date.now();
@@ -178,11 +252,14 @@ export async function GET(
           await sleepAbortable(POLL_INTERVAL_MS, abortController.signal);
           if (closed || abortController.signal.aborted) break;
 
+          await reconcileIfExpired();
+
           const redisSeq = await getLatestTournamentSeqFromRedis(tournament.id);
-          const remoteSeq =
+          const dbOrRedisSeq =
             redisSeq !== null
               ? redisSeq
               : await getLatestEventSeq(tournament.id);
+          const remoteSeq = Math.max(dbOrRedisSeq, knownMinRemoteSeq);
 
           if (remoteSeq > lastSentSeq) {
             const newRows = await db
@@ -201,7 +278,7 @@ export async function GET(
 
             for (const row of newRows) {
               if (row.seq > lastSentSeq) {
-                if (!sendRaw(encodeSSEEvent(row.payload))) break;
+                if (!sendLiveEvent(row.payload)) break;
                 lastSentSeq = row.seq;
               }
             }
@@ -211,14 +288,12 @@ export async function GET(
           if (tickNow - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
             lastHeartbeatAt = tickNow;
             sendRaw(": keepalive\n\n");
-            sendRaw(
-              encodeSSEEvent({
-                seq: lastSentSeq,
-                serverTime: tickNow,
-                tournamentId: tournament.id,
-                type: "heartbeat",
-              }),
-            );
+            sendLiveEvent({
+              seq: lastSentSeq,
+              serverTime: tickNow,
+              tournamentId: tournament.id,
+              type: "heartbeat",
+            });
           }
         }
       } catch (error) {
