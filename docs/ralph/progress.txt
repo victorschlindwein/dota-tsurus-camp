@@ -1,0 +1,1 @@
+[SPEC05-01] Migration Drizzle em users (steamId64, steamPersonaName, steamAvatarUrl, dotaRankTier, steamSyncedAt) aplicada no Neon e serviço Steam/OpenDota com testes unitários

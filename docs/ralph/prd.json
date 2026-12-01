@@ -20,7 +20,7 @@
       "id": "SPEC05-01",
       "spec": "docs/specs/05-integracao-perfil-steam.md",
       "title": "Migration Drizzle para campos Steam/OpenDota em users e serviço de resolução/fetch Steam+OpenDota",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC05-02",
