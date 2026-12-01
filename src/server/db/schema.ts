@@ -382,3 +382,37 @@ export const draftChatMessages = pgTable(
     ),
   ],
 );
+
+export const matchPredictions = pgTable(
+  "match_predictions",
+  {
+    id: serial("id").primaryKey(),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => matches.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    predictedWinnerTeamId: text("predicted_winner_team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_match_predictions_match_user").on(
+      table.matchId,
+      table.userId,
+    ),
+    index("idx_match_predictions_tournament_match").on(
+      table.tournamentId,
+      table.matchId,
+    ),
+    index("idx_match_predictions_tournament_user").on(
+      table.tournamentId,
+      table.userId,
+    ),
+  ],
+);
