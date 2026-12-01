@@ -8,6 +8,7 @@ import {
   teams,
   tournamentEvents,
   tournaments,
+  users,
 } from "@/server/db/schema";
 import { isValidPlayerRole, normalizePlayerRoles } from "@/lib/utils";
 import { buildPickOrderTeamIds } from "@/features/draft/draft-engine";
@@ -56,8 +57,13 @@ export async function getTournamentPlayersPublic(
       teamId: players.teamId,
       isCaptain: players.isCaptain,
       draftSlot: players.draftSlot,
+      steamId64: users.steamId64,
+      steamPersonaName: users.steamPersonaName,
+      steamAvatarUrl: users.steamAvatarUrl,
+      dotaRankTier: users.dotaRankTier,
     })
     .from(players)
+    .leftJoin(users, eq(players.userId, users.id))
     .where(eq(players.tournamentId, tournamentId))
     .orderBy(asc(players.createdAt), asc(players.nickname));
 
@@ -72,6 +78,10 @@ export async function getTournamentPlayersPublic(
     teamId: r.teamId,
     isCaptain: r.isCaptain,
     draftSlot: r.draftSlot,
+    steamId64: r.steamId64 ?? null,
+    steamPersonaName: r.steamPersonaName ?? null,
+    steamAvatarUrl: r.steamAvatarUrl ?? null,
+    dotaRankTier: r.dotaRankTier ?? null,
   }));
 }
 

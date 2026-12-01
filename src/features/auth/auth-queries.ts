@@ -268,6 +268,11 @@ export interface MemberPortalDTO {
     displayName: string;
     role: UserRole;
     mustChangePassword: boolean;
+    steamId64: string | null;
+    steamPersonaName: string | null;
+    steamAvatarUrl: string | null;
+    dotaRankTier: number | null;
+    steamSyncedAt: number | null;
   };
   tournaments: MemberPortalTournamentEntryDTO[];
 }
@@ -327,8 +332,13 @@ export async function getMemberPortalData(): Promise<MemberPortalDTO | null> {
         teamId: players.teamId,
         isCaptain: players.isCaptain,
         draftSlot: players.draftSlot,
+        steamId64: users.steamId64,
+        steamPersonaName: users.steamPersonaName,
+        steamAvatarUrl: users.steamAvatarUrl,
+        dotaRankTier: users.dotaRankTier,
       })
       .from(players)
+      .leftJoin(users, eq(players.userId, users.id))
       .orderBy(asc(players.draftSlot), asc(players.nickname)),
     db
       .select({
@@ -384,6 +394,10 @@ export async function getMemberPortalData(): Promise<MemberPortalDTO | null> {
       teamId: row.teamId,
       isCaptain: row.isCaptain,
       draftSlot: row.draftSlot,
+      steamId64: row.steamId64 ?? null,
+      steamPersonaName: row.steamPersonaName ?? null,
+      steamAvatarUrl: row.steamAvatarUrl ?? null,
+      dotaRankTier: row.dotaRankTier ?? null,
     };
 
     if (row.teamId) {
@@ -544,6 +558,11 @@ export async function getMemberPortalData(): Promise<MemberPortalDTO | null> {
       displayName: session.displayName,
       role: session.role,
       mustChangePassword: session.mustChangePassword,
+      steamId64: session.steamId64,
+      steamPersonaName: session.steamPersonaName,
+      steamAvatarUrl: session.steamAvatarUrl,
+      dotaRankTier: session.dotaRankTier,
+      steamSyncedAt: session.steamSyncedAt,
     },
     tournaments: entries,
   };
