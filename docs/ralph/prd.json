@@ -8,13 +8,13 @@
       "id": "SPEC04-01",
       "spec": "docs/specs/04-multifiltro-jogadores.md",
       "title": "Função pura de multi-filtro de jogadores (OR/AND, busca, disponibilidade) + testes",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC04-02",
       "spec": "docs/specs/04-multifiltro-jogadores.md",
       "title": "Componente PlayerFilterBar integrado na listagem de jogadores e tela de draft",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC05-01",
