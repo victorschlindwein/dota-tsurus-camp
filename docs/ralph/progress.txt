@@ -1,2 +1,4 @@
+[SPEC04-01] Função pura filterPlayers (OR/AND, busca, disponibilidade) e 10 testes unitários em src/features/players/player-filters(.test).ts
+[SPEC04-02] Componente PlayerFilterBar integrado em RosterManagerClient, LiveDraftBoardClient e CaptainDraftRoomClient
 [SPEC05-01] Migration Drizzle em users (steamId64, steamPersonaName, steamAvatarUrl, dotaRankTier, steamSyncedAt) aplicada no Neon e serviço Steam/OpenDota com testes unitários
 [SPEC05-02] Endpoint POST/DELETE /api/profile/steam com cache 24h, SteamLinkCard no portal e exibição de avatar + medalha Dota 2 nos cards, times e cabeçalho
