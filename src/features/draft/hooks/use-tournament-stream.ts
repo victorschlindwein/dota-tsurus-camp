@@ -165,6 +165,10 @@ function reduceSnapshotEvent(
   }
 }
 
+export interface UseTournamentStreamOptions {
+  onMatchUpdated?: () => void;
+}
+
 export interface UseTournamentStreamResult {
   snapshot: TournamentSnapshotDTO;
   connectionStatus: StreamConnectionStatus;
@@ -177,6 +181,7 @@ export interface UseTournamentStreamResult {
 export function useTournamentStream(
   slug: string,
   initialSnapshot: TournamentSnapshotDTO,
+  options?: UseTournamentStreamOptions,
 ): UseTournamentStreamResult {
   const [snapshot, setSnapshot] =
     useState<TournamentSnapshotDTO>(initialSnapshot);
@@ -193,6 +198,11 @@ export function useTournamentStream(
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const onMatchUpdatedRef = useRef(options?.onMatchUpdated);
+
+  useEffect(() => {
+    onMatchUpdatedRef.current = options?.onMatchUpdated;
+  }, [options?.onMatchUpdated]);
 
   const resync = useCallback(() => {
     lastSeqRef.current = 0;
@@ -244,6 +254,8 @@ export function useTournamentStream(
         setLastCommittedPick(null);
       } else if (payload.type === "DRAFT_CHAT_MESSAGE") {
         setLastChatMessage(payload.message);
+      } else if (payload.type === "match_updated") {
+        onMatchUpdatedRef.current?.();
       }
 
       setSnapshot((prev) => reduceSnapshotEvent(prev, payload));
