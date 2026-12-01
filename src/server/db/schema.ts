@@ -416,3 +416,51 @@ export const matchPredictions = pgTable(
     ),
   ],
 );
+
+export const draftSimulations = pgTable(
+  "draft_simulations",
+  {
+    id: serial("id").primaryKey(),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_draft_simulations_tournament_user").on(
+      table.tournamentId,
+      table.userId,
+    ),
+  ],
+);
+
+export const draftSimulationPicks = pgTable(
+  "draft_simulation_picks",
+  {
+    id: serial("id").primaryKey(),
+    simulationId: integer("simulation_id")
+      .notNull()
+      .references(() => draftSimulations.id, { onDelete: "cascade" }),
+    pickOrder: integer("pick_order").notNull(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("uq_draft_simulation_picks_sim_order").on(
+      table.simulationId,
+      table.pickOrder,
+    ),
+    uniqueIndex("uq_draft_simulation_picks_sim_player").on(
+      table.simulationId,
+      table.playerId,
+    ),
+    index("idx_draft_simulation_picks_sim").on(table.simulationId),
+  ],
+);
