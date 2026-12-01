@@ -26,7 +26,7 @@
       "id": "SPEC05-02",
       "spec": "docs/specs/05-integracao-perfil-steam.md",
       "title": "Endpoint POST /api/profile/steam e UI de vinculação + exibição de avatar e medalha",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC06-01",

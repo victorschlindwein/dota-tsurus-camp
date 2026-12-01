@@ -20,6 +20,11 @@ import {
   PlayerRolesBadges,
   formatPlayerSkillMeta,
 } from "@/features/draft/components/role-badge";
+import {
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
+import { SteamLinkCard } from "@/features/steam/components/steam-link-card";
 import { TournamentStatusBadge } from "@/features/tournament/components/tournament-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -125,20 +130,31 @@ export async function MemberPortalView() {
       {/* Cabeçalho do Usuário Logado */}
       <section className="rounded-xl border border-slate-800 bg-[#0e1522] p-5 space-y-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <UserRoleBadge role={user.role} />
-              <span className="font-mono text-xs text-slate-400">
-                @{user.username}
-              </span>
+          <div className="flex items-start gap-3">
+            {user.steamAvatarUrl ? (
+              <SteamAvatar
+                avatarUrl={user.steamAvatarUrl}
+                size="lg"
+                priority
+                alt={`Avatar Steam de ${user.displayName}`}
+              />
+            ) : null}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <UserRoleBadge role={user.role} />
+                <DotaMedalBadge rankTier={user.dotaRankTier} />
+                <span className="font-mono text-xs text-slate-400">
+                  @{user.username}
+                </span>
+              </div>
+              <h1 className="text-xl font-bold text-white sm:text-2xl">
+                Portal de {user.displayName}
+              </h1>
+              <p className="text-xs text-slate-400">
+                Acompanhe seu status no pool, time atual, colegas de elenco,
+                histórico de picks e confrontos dos campeonatos.
+              </p>
             </div>
-            <h1 className="text-xl font-bold text-white sm:text-2xl">
-              Portal de {user.displayName}
-            </h1>
-            <p className="text-xs text-slate-400">
-              Acompanhe seu status no pool, time atual, colegas de elenco,
-              histórico de picks e confrontos dos campeonatos.
-            </p>
           </div>
 
           {user.role === "ADMIN" ? (
@@ -180,6 +196,15 @@ export async function MemberPortalView() {
           </div>
         ) : null}
       </section>
+
+      {/* Integração Steam */}
+      <SteamLinkCard
+        steamId64={user.steamId64}
+        steamPersonaName={user.steamPersonaName}
+        steamAvatarUrl={user.steamAvatarUrl}
+        dotaRankTier={user.dotaRankTier}
+        steamSyncedAt={user.steamSyncedAt}
+      />
 
       {/* Campeonatos */}
       {tournaments.length === 0 ? (
@@ -321,13 +346,28 @@ export async function MemberPortalView() {
                     {myPlayer ? (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="text-base font-bold text-white">
-                              {myPlayer.nickname}
-                            </p>
-                            <p className="text-xs text-slate-400 tabular-nums">
-                              {mySkillMeta ?? "MMR/Rank não informado"}
-                            </p>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {myPlayer.steamAvatarUrl ? (
+                              <SteamAvatar
+                                avatarUrl={myPlayer.steamAvatarUrl}
+                                size="sm"
+                                alt=""
+                              />
+                            ) : null}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="truncate text-base font-bold text-white">
+                                  {myPlayer.nickname}
+                                </p>
+                                <DotaMedalBadge
+                                  rankTier={myPlayer.dotaRankTier}
+                                  compact
+                                />
+                              </div>
+                              <p className="text-xs text-slate-400 tabular-nums">
+                                {mySkillMeta ?? "MMR/Rank não informado"}
+                              </p>
+                            </div>
                           </div>
 
                           {myPlayer.isCaptain ? (
@@ -409,6 +449,13 @@ export async function MemberPortalView() {
                                   }
                                 >
                                   <div className="flex items-center gap-1.5 min-w-0">
+                                    {member.steamAvatarUrl ? (
+                                      <SteamAvatar
+                                        avatarUrl={member.steamAvatarUrl}
+                                        size="xs"
+                                        alt=""
+                                      />
+                                    ) : null}
                                     {member.isCaptain ? (
                                       <Crown
                                         className="h-3 w-3 shrink-0 text-amber-400"
@@ -424,10 +471,16 @@ export async function MemberPortalView() {
                                       </span>
                                     ) : null}
                                   </div>
-                                  <PlayerRolesBadges
-                                    roles={member.roles}
-                                    compact
-                                  />
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <DotaMedalBadge
+                                      rankTier={member.dotaRankTier}
+                                      compact
+                                    />
+                                    <PlayerRolesBadges
+                                      roles={member.roles}
+                                      compact
+                                    />
+                                  </div>
                                 </div>
                               );
                             })

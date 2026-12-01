@@ -40,6 +40,10 @@ export interface PlayerDTO {
   teamId: string | null;
   isCaptain: boolean;
   draftSlot: number | null;
+  steamId64?: string | null;
+  steamPersonaName?: string | null;
+  steamAvatarUrl?: string | null;
+  dotaRankTier?: number | null;
 }
 
 export interface TeamDTO {

@@ -28,6 +28,10 @@ import {
   PlayerRolesBadges,
   formatPlayerSkillMeta,
 } from "@/features/draft/components/role-badge";
+import {
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -770,14 +774,25 @@ export function RosterManagerClient({
 
                   {/* Capitão */}
                   <div className="rounded-lg border border-slate-800 bg-[#0e1522] p-2.5 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="flex items-center gap-1.5 font-semibold text-amber-300">
                         <Crown className="h-3.5 w-3.5" />
                         Capitão:
                       </span>
                       {captain ? (
-                        <span className="font-semibold text-white">
-                          {captain.nickname}
+                        <span className="flex items-center gap-1.5 font-semibold text-white min-w-0">
+                          {captain.steamAvatarUrl ? (
+                            <SteamAvatar
+                              avatarUrl={captain.steamAvatarUrl}
+                              size="xs"
+                              alt=""
+                            />
+                          ) : null}
+                          <span className="truncate">{captain.nickname}</span>
+                          <DotaMedalBadge
+                            rankTier={captain.dotaRankTier}
+                            compact
+                          />
                         </span>
                       ) : (
                         <span className="text-rose-300">Sem capitão</span>
@@ -911,7 +926,16 @@ export function RosterManagerClient({
                             className="h-7 w-36 rounded border border-slate-700 bg-[#090d16] px-2 text-xs text-white"
                           />
                         ) : (
-                          player.nickname
+                          <div className="flex items-center gap-2">
+                            {player.steamAvatarUrl ? (
+                              <SteamAvatar
+                                avatarUrl={player.steamAvatarUrl}
+                                size="xs"
+                                alt=""
+                              />
+                            ) : null}
+                            <span>{player.nickname}</span>
+                          </div>
                         )}
                       </td>
                       <td className="py-2 px-3">
@@ -998,10 +1022,25 @@ export function RosterManagerClient({
                             />
                           </div>
                         ) : (
-                          (formatPlayerSkillMeta(
-                            player.mmr,
-                            player.rankLabel,
-                          ) ?? <span className="text-slate-500">—</span>)
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <DotaMedalBadge
+                              rankTier={player.dotaRankTier}
+                              compact
+                            />
+                            {formatPlayerSkillMeta(
+                              player.mmr,
+                              player.rankLabel,
+                            ) ? (
+                              <span>
+                                {formatPlayerSkillMeta(
+                                  player.mmr,
+                                  player.rankLabel,
+                                )}
+                              </span>
+                            ) : !player.dotaRankTier ? (
+                              <span className="text-slate-500">—</span>
+                            ) : null}
+                          </div>
                         )}
                       </td>
                       <td className="py-2 px-3">
