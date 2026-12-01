@@ -11,7 +11,6 @@ import {
   PauseCircle,
   Radio,
   RefreshCw,
-  Search,
   Shield,
   Sparkles,
   UserPlus,
@@ -24,22 +23,19 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTournamentStream } from "@/features/draft/hooks/use-tournament-stream";
 import { useServerCountdown } from "@/features/draft/hooks/use-server-countdown";
+import { PlayerFilterBar } from "@/features/players/components/player-filter-bar";
+import {
+  DEFAULT_PLAYER_FILTER_CRITERIA,
+  filterPlayers,
+  type PlayerFilterCriteria,
+} from "@/features/players/player-filters";
 import {
   PickSourceBadge,
   PlayerRolesBadges,
   formatPlayerSkillMeta,
 } from "./role-badge";
-import type { PlayerRole, UserRole } from "@/types/domain";
+import type { UserRole } from "@/types/domain";
 import type { DraftPickDTO, TournamentSnapshotDTO } from "@/types/realtime";
-
-const ROLE_FILTERS: Array<{ value: "ALL" | PlayerRole; label: string }> = [
-  { value: "ALL", label: "Todas" },
-  { value: "POS_1", label: "Pos 1 (HC)" },
-  { value: "POS_2", label: "Pos 2 (Mid)" },
-  { value: "POS_3", label: "Pos 3 (Off)" },
-  { value: "POS_4", label: "Pos 4 (Sup)" },
-  { value: "POS_5", label: "Pos 5 (Hard)" },
-];
 
 export function LiveDraftBoardClient({
   initialSnapshot,
@@ -64,8 +60,9 @@ export function LiveDraftBoardClient({
 
   const countdown = useServerCountdown(snapshot.draftSession, clockOffsetMs);
 
-  const [roleFilter, setRoleFilter] = useState<"ALL" | PlayerRole>("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [filterCriteria, setFilterCriteria] = useState<PlayerFilterCriteria>(
+    DEFAULT_PLAYER_FILTER_CRITERIA,
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -110,22 +107,18 @@ export function LiveDraftBoardClient({
     draftSession.currentTeamId === captainTeamId &&
     snapshot.tournament.status === "DRAFT_ACTIVE";
 
-  const filteredPool = useMemo(() => {
-    const normalizedSearch = searchQuery.trim().toLowerCase();
-    return snapshot.availablePool.filter((player) => {
-      if (player.id === optimisticPickedId) return false;
-      if (roleFilter !== "ALL" && !player.roles.includes(roleFilter)) {
-        return false;
-      }
-      if (
-        normalizedSearch.length > 0 &&
-        !player.nickname.toLowerCase().includes(normalizedSearch)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [snapshot.availablePool, roleFilter, searchQuery, optimisticPickedId]);
+  const poolWithoutOptimistic = useMemo(
+    () =>
+      optimisticPickedId
+        ? snapshot.availablePool.filter((p) => p.id !== optimisticPickedId)
+        : snapshot.availablePool,
+    [snapshot.availablePool, optimisticPickedId],
+  );
+
+  const filteredPool = useMemo(
+    () => filterPlayers(poolWithoutOptimistic, filterCriteria),
+    [poolWithoutOptimistic, filterCriteria],
+  );
 
   const totalPicks = draftSession
     ? draftSession.totalTeams * draftSession.totalRounds
@@ -585,62 +578,27 @@ export function LiveDraftBoardClient({
 
       {/* Pool de Jogadores Disponíveis */}
       <section className="rounded-xl border border-slate-800 bg-[#0e1522] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-white">
-              Jogadores Disponíveis ({filteredPool.length} de{" "}
-              {snapshot.availablePool.length})
-            </h3>
-            <p className="text-xs text-slate-400">
-              {isMyCaptainTurn
-                ? "É o seu turno! Você pode escolher um jogador diretamente abaixo ou na Sala do Capitão."
-                : isLinkedCaptain
-                  ? "Os botões de draft serão habilitados apenas quando for a vez do seu time."
-                  : "Filtre por posição apta ou pesquise pelo nickname."}
-            </p>
-          </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar nickname..."
-              aria-label="Buscar jogador por nickname"
-              className="h-9 w-full rounded-lg border border-slate-700 bg-[#090d16] pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
-            />
-          </div>
+        <div>
+          <h3 className="text-base font-semibold text-white">
+            Jogadores Disponíveis ({filteredPool.length} de{" "}
+            {poolWithoutOptimistic.length})
+          </h3>
+          <p className="text-xs text-slate-400">
+            {isMyCaptainTurn
+              ? "É o seu turno! Você pode escolher um jogador diretamente abaixo ou na Sala do Capitão."
+              : isLinkedCaptain
+                ? "Os botões de draft serão habilitados apenas quando for a vez do seu time."
+                : "Filtre por uma ou mais posições aptas ou pesquise pelo nickname."}
+          </p>
         </div>
 
-        <div
-          role="group"
-          aria-label="Filtrar por posição"
-          className="flex flex-wrap gap-1.5"
-        >
-          {ROLE_FILTERS.map((filter) => {
-            const active = roleFilter === filter.value;
-            return (
-              <button
-                key={filter.value}
-                type="button"
-                onClick={() => setRoleFilter(filter.value)}
-                aria-pressed={active}
-                className={cn(
-                  "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                  active
-                    ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
-                    : "border-slate-800 bg-[#090d16] text-slate-300 hover:border-slate-700 hover:text-white",
-                )}
-              >
-                {filter.label}
-              </button>
-            );
-          })}
-        </div>
+        <PlayerFilterBar
+          criteria={filterCriteria}
+          onChange={setFilterCriteria}
+          totalCount={poolWithoutOptimistic.length}
+          filteredCount={filteredPool.length}
+          showAvailabilityToggle={false}
+        />
 
         {filteredPool.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-sm text-slate-400">

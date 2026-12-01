@@ -14,7 +14,7 @@
       "id": "SPEC04-02",
       "spec": "docs/specs/04-multifiltro-jogadores.md",
       "title": "Componente PlayerFilterBar integrado na listagem de jogadores e tela de draft",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC05-01",
