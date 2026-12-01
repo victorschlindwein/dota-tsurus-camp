@@ -363,6 +363,10 @@ type EventPayloadWithoutHeader =
   | Omit<
       Extract<TournamentLiveEvent, { type: "roster_updated" }>,
       "seq" | "serverTime" | "tournamentId"
+    >
+  | Omit<
+      Extract<TournamentLiveEvent, { type: "DRAFT_CHAT_MESSAGE" }>,
+      "seq" | "serverTime" | "tournamentId"
     >;
 
 /**

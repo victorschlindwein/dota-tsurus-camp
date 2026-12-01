@@ -12,8 +12,29 @@
     {
       "idx": 1,
       "version": "7",
-      "when": 1796092042580,
-      "tag": "0001_furry_zaladane",
+      "when": 1796093242495,
+      "tag": "0001_tiny_the_liberteens",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796118487266,
+      "tag": "0002_amused_frog_thor",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796119278068,
+      "tag": "0003_lonely_peter_quill",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796124892925,
+      "tag": "0004_low_iron_monger",
       "breakpoints": true
     }
   ]

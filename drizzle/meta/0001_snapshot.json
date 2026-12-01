@@ -1,9 +1,105 @@
 {
-  "id": "7bc03426-d0b5-4da0-bd27-3588b22adcc6",
+  "id": "684e4bc0-f776-4768-869a-b377d43b8448",
   "prevId": "42180f46-15ee-4bf5-8c21-6cbdb09ddb5d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.draft_chat_messages": {
+      "name": "draft_chat_messages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "tournament_id": {
+          "name": "tournament_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_draft_chat_tournament_created": {
+          "name": "idx_draft_chat_tournament_created",
+          "columns": [
+            {
+              "expression": "tournament_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "draft_chat_messages_tournament_id_tournaments_id_fk": {
+          "name": "draft_chat_messages_tournament_id_tournaments_id_fk",
+          "tableFrom": "draft_chat_messages",
+          "tableTo": "tournaments",
+          "columnsFrom": ["tournament_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "draft_chat_messages_user_id_users_id_fk": {
+          "name": "draft_chat_messages_user_id_users_id_fk",
+          "tableFrom": "draft_chat_messages",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_draft_chat_content_len": {
+          "name": "chk_draft_chat_content_len",
+          "value": "char_length(\"draft_chat_messages\".\"content\") BETWEEN 1 AND 280"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.draft_picks": {
       "name": "draft_picks",
       "schema": "",
@@ -1315,36 +1411,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "steam_id64": {
-          "name": "steam_id64",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "steam_persona_name": {
-          "name": "steam_persona_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "steam_avatar_url": {
-          "name": "steam_avatar_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dota_rank_tier": {
-          "name": "dota_rank_tier",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "steam_synced_at": {
-          "name": "steam_synced_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
         "is_active": {
           "name": "is_active",
           "type": "boolean",
@@ -1380,11 +1446,6 @@
           "name": "users_username_unique",
           "nullsNotDistinct": false,
           "columns": ["username"]
-        },
-        "users_steam_id64_unique": {
-          "name": "users_steam_id64_unique",
-          "nullsNotDistinct": false,
-          "columns": ["steam_id64"]
         }
       },
       "policies": {},

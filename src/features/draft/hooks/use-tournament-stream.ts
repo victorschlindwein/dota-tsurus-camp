@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDraftTimeoutFallback } from "./use-draft-timeout-fallback";
 import type { PlayerDTO, TeamDTO } from "@/types/domain";
 import type {
+  DraftChatMessageDTO,
   DraftPickDTO,
   MatchDTO,
   TournamentLiveEvent,
@@ -158,9 +159,15 @@ function reduceSnapshotEvent(
         availablePool: payload.availablePool,
       };
 
+    case "DRAFT_CHAT_MESSAGE":
     case "heartbeat":
       return prev;
   }
+}
+
+export interface UseTournamentStreamOptions {
+  onMatchUpdated?: () => void;
+  onDraftUpdated?: () => void;
 }
 
 export interface UseTournamentStreamResult {
@@ -168,12 +175,14 @@ export interface UseTournamentStreamResult {
   connectionStatus: StreamConnectionStatus;
   clockOffsetMs: number;
   lastCommittedPick: DraftPickDTO | null;
+  lastChatMessage: DraftChatMessageDTO | null;
   resync: () => void;
 }
 
 export function useTournamentStream(
   slug: string,
   initialSnapshot: TournamentSnapshotDTO,
+  options?: UseTournamentStreamOptions,
 ): UseTournamentStreamResult {
   const [snapshot, setSnapshot] =
     useState<TournamentSnapshotDTO>(initialSnapshot);
@@ -182,12 +191,24 @@ export function useTournamentStream(
   const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
   const [lastCommittedPick, setLastCommittedPick] =
     useState<DraftPickDTO | null>(null);
+  const [lastChatMessage, setLastChatMessage] =
+    useState<DraftChatMessageDTO | null>(null);
   const [streamGeneration, setStreamGeneration] = useState(0);
 
   const lastSeqRef = useRef<number>(0);
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const onMatchUpdatedRef = useRef(options?.onMatchUpdated);
+  const onDraftUpdatedRef = useRef(options?.onDraftUpdated);
+
+  useEffect(() => {
+    onMatchUpdatedRef.current = options?.onMatchUpdated;
+  }, [options?.onMatchUpdated]);
+
+  useEffect(() => {
+    onDraftUpdatedRef.current = options?.onDraftUpdated;
+  }, [options?.onDraftUpdated]);
 
   const resync = useCallback(() => {
     lastSeqRef.current = 0;
@@ -235,8 +256,20 @@ export function useTournamentStream(
             current?.id === payload.pick.id ? null : current,
           );
         }, 5000);
+        onDraftUpdatedRef.current?.();
       } else if (payload.type === "draft_corrected") {
         setLastCommittedPick(null);
+        onDraftUpdatedRef.current?.();
+      } else if (
+        payload.type === "draft_state_changed" ||
+        payload.type === "tournament_phase_changed" ||
+        payload.type === "roster_updated"
+      ) {
+        onDraftUpdatedRef.current?.();
+      } else if (payload.type === "DRAFT_CHAT_MESSAGE") {
+        setLastChatMessage(payload.message);
+      } else if (payload.type === "match_updated") {
+        onMatchUpdatedRef.current?.();
       }
 
       setSnapshot((prev) => reduceSnapshotEvent(prev, payload));
@@ -284,6 +317,7 @@ export function useTournamentStream(
     connectionStatus,
     clockOffsetMs,
     lastCommittedPick,
+    lastChatMessage,
     resync,
   };
 }

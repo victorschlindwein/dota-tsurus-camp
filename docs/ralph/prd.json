@@ -32,37 +32,37 @@
       "id": "SPEC06-01",
       "spec": "docs/specs/06-chat-ao-vivo-draft.md",
       "title": "Tabela draft_chat_messages, migration e rotas GET/POST /api/tournaments/[slug]/draft/chat com Redis/SSE",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC06-02",
       "spec": "docs/specs/06-chat-ao-vivo-draft.md",
       "title": "Componente DraftLiveChat integrado à página do draft em tempo real",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC07-01",
       "spec": "docs/specs/07-palpites-partidas-ranking.md",
       "title": "Tabela match_predictions, migration, API de palpite com trava pré-jogo e query de ranking com desempate",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC07-02",
       "spec": "docs/specs/07-palpites-partidas-ranking.md",
       "title": "UI de votação nas partidas, lista de votantes e aba/seção de Ranking de Palpites",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC08-01",
       "spec": "docs/specs/08-simulador-draft-ranking.md",
       "title": "Tabelas draft_simulations e draft_simulation_picks, migration, API de save pré-draft e cálculo de ranking",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC08-02",
       "spec": "docs/specs/08-simulador-draft-ranking.md",
       "title": "Tela interativa /tournaments/[slug]/mock-draft e visualização do Ranking de Simulações",
-      "passes": false
+      "passes": true
     }
   ]
 }
