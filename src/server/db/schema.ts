@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  varchar,
 } from "drizzle-orm/pg-core";
 import type { PlayerRole } from "../../types/domain.ts";
 import type { TournamentLiveEvent } from "../../types/realtime.ts";
@@ -70,7 +71,9 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: userRoleEnum("role").notNull().default("MEMBER"),
   displayName: text("display_name").notNull(),
-  steamId64: text("steam_id64").unique(),
+  steamId64: varchar("steam_id64", { length: 20 }).unique(),
+  steamAccountId32: bigint("steam_account_id32", { mode: "number" }),
+  steamProfileUrl: text("steam_profile_url"),
   steamPersonaName: text("steam_persona_name"),
   steamAvatarUrl: text("steam_avatar_url"),
   dotaRankTier: integer("dota_rank_tier"),
@@ -193,6 +196,13 @@ export const players = pgTable(
     }),
     isCaptain: boolean("is_captain").notNull().default(false),
     draftSlot: integer("draft_slot"),
+    steamId64: varchar("steam_id64", { length: 20 }),
+    steamAccountId32: bigint("steam_account_id32", { mode: "number" }),
+    steamProfileUrl: text("steam_profile_url"),
+    steamPersonaName: text("steam_persona_name"),
+    steamAvatarUrl: text("steam_avatar_url"),
+    dotaRankTier: integer("dota_rank_tier"),
+    steamSyncedAt: timestamp("steam_synced_at", { mode: "date" }),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
@@ -205,7 +215,12 @@ export const players = pgTable(
       table.tournamentId,
       table.userId,
     ),
+    uniqueIndex("uq_players_tournament_steam_id64").on(
+      table.tournamentId,
+      table.steamId64,
+    ),
     index("idx_players_pool").on(table.tournamentId, table.status),
+    index("idx_players_steam_id64").on(table.steamId64),
     check("chk_players_mmr", sql`${table.mmr} IS NULL OR ${table.mmr} >= 0`),
     check(
       "chk_players_roles",

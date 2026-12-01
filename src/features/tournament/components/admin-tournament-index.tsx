@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Settings, Shield, ShieldAlert, Users } from "lucide-react";
+import { Settings, Shield, ShieldAlert, UserCheck, Users } from "lucide-react";
 import { getAdminTournamentIndexData } from "@/features/tournament/tournament-queries";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TournamentStatusBadge } from "./tournament-status-badge";
@@ -65,6 +65,13 @@ export async function AdminTournamentIndex() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/players"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-3 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors"
+          >
+            <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Gerenciar Jogadores
+          </Link>
           <Link
             href="/admin/users"
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition-colors"

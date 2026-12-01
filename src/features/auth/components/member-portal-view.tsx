@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Crown,
+  Link2,
   Radio,
   Shield,
   Sparkles,
@@ -21,6 +22,7 @@ import {
   formatPlayerSkillMeta,
 } from "@/features/draft/components/role-badge";
 import {
+  BotLobbyReadyBadge,
   DotaMedalBadge,
   SteamAvatar,
 } from "@/features/steam/components/steam-badges";
@@ -167,6 +169,16 @@ export async function MemberPortalView() {
                 Painel Admin
               </Link>
               <Link
+                href="/admin/players"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-amber-500/50 hover:text-amber-300 transition-colors"
+              >
+                <UserCheck
+                  className="h-3.5 w-3.5 text-amber-400"
+                  aria-hidden="true"
+                />
+                Gerenciar Jogadores
+              </Link>
+              <Link
                 href="/admin/users"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-amber-500/50 hover:text-amber-300 transition-colors"
               >
@@ -200,6 +212,8 @@ export async function MemberPortalView() {
       {/* Integração Steam */}
       <SteamLinkCard
         steamId64={user.steamId64}
+        steamAccountId32={user.steamAccountId32}
+        steamProfileUrl={user.steamProfileUrl}
         steamPersonaName={user.steamPersonaName}
         steamAvatarUrl={user.steamAvatarUrl}
         dotaRankTier={user.dotaRankTier}
@@ -335,13 +349,22 @@ export async function MemberPortalView() {
                 <div className="grid gap-4 lg:grid-cols-2">
                   {/* Perfil no Pool / Jogador */}
                   <div className="rounded-xl border border-slate-800 bg-[#090e18] p-4 space-y-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                      <UserCheck
-                        className="h-3.5 w-3.5 text-emerald-400"
-                        aria-hidden="true"
-                      />
-                      Seu Perfil no Campeonato
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                        <UserCheck
+                          className="h-3.5 w-3.5 text-emerald-400"
+                          aria-hidden="true"
+                        />
+                        Seu Perfil no Campeonato
+                      </h3>
+                      <a
+                        href="#steam-link"
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20 hover:text-sky-200 transition-colors"
+                      >
+                        <Link2 className="h-3 w-3" aria-hidden="true" />
+                        Atualizar / Vincular Steam
+                      </a>
+                    </div>
 
                     {myPlayer ? (
                       <div className="space-y-3">
@@ -370,13 +393,19 @@ export async function MemberPortalView() {
                             </div>
                           </div>
 
-                          {myPlayer.isCaptain ? (
-                            <Badge variant="gold">Capitão</Badge>
-                          ) : myPlayer.status === "DRAFTED" ? (
-                            <Badge variant="sky">DRAFTED</Badge>
-                          ) : (
-                            <Badge variant="radiant">AVAILABLE</Badge>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <BotLobbyReadyBadge
+                              ready={Boolean(myPlayer.botLobbyReady)}
+                              compact
+                            />
+                            {myPlayer.isCaptain ? (
+                              <Badge variant="gold">Capitão</Badge>
+                            ) : myPlayer.status === "DRAFTED" ? (
+                              <Badge variant="sky">DRAFTED</Badge>
+                            ) : (
+                              <Badge variant="radiant">AVAILABLE</Badge>
+                            )}
+                          </div>
                         </div>
 
                         <div className="space-y-1">
@@ -385,12 +414,32 @@ export async function MemberPortalView() {
                           </span>
                           <PlayerRolesBadges roles={myPlayer.roles} />
                         </div>
+
+                        {myPlayer.steamAccountId32 !== null &&
+                        myPlayer.steamAccountId32 !== undefined ? (
+                          <p className="font-mono text-[11px] text-slate-400 tabular-nums">
+                            AccountID32: {myPlayer.steamAccountId32}
+                          </p>
+                        ) : null}
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        Sua conta não está vinculada a um jogador cadastrado
-                        neste campeonato.
-                      </p>
+                      <div className="space-y-2">
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Sua conta não está vinculada a um jogador cadastrado
+                          neste campeonato.
+                        </p>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          Vincule sua conta Steam na seção{" "}
+                          <a
+                            href="#steam-link"
+                            className="font-semibold text-sky-300 underline hover:text-sky-200"
+                          >
+                            Integração Steam
+                          </a>{" "}
+                          para associação automática caso o organizador já tenha
+                          cadastrado sua Steam no torneio.
+                        </p>
+                      </div>
                     )}
                   </div>
 

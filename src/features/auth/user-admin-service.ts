@@ -1,12 +1,16 @@
 import "server-only";
 import crypto from "node:crypto";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/server/db/client";
+import { and, eq, ne } from "drizzle-orm";
+import { db, type DbExecutor } from "@/server/db/client";
 import { players, sessions, teams, users } from "@/server/db/schema";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { createSession } from "@/server/auth/session";
+import { planUserToPlayerSteamPropagation } from "@/features/steam/player-steam-sync-core";
+import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
+import { recordRosterUpdatedEventInTx } from "@/server/realtime/snapshot-builder";
 import { normalizeUsername } from "./auth-schemas";
 import type { UserRole } from "@/types/domain";
+import type { TournamentLiveEvent } from "@/types/realtime";
 
 export interface PublicAuthenticatedUser {
   userId: string;
@@ -89,6 +93,162 @@ export type UserAdminServiceResult<T = CreatedOrUpdatedUserDTO> =
       error: string;
     };
 
+class SteamLinkConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SteamLinkConflictError";
+  }
+}
+
+async function linkPlayerWithSteamPropagationInTx(
+  tx: DbExecutor,
+  params: {
+    userId: string;
+    playerId: string;
+    tournamentId?: string;
+    now: number;
+  },
+): Promise<{ tournamentId: string; event: TournamentLiveEvent }> {
+  const [userRow] = await tx
+    .select({
+      id: users.id,
+      steamId64: users.steamId64,
+      steamAccountId32: users.steamAccountId32,
+      steamProfileUrl: users.steamProfileUrl,
+      steamPersonaName: users.steamPersonaName,
+      steamAvatarUrl: users.steamAvatarUrl,
+      dotaRankTier: users.dotaRankTier,
+      steamSyncedAt: users.steamSyncedAt,
+    })
+    .from(users)
+    .where(eq(users.id, params.userId))
+    .limit(1);
+
+  if (!userRow) {
+    throw new Error("LINK_USER_NOT_FOUND");
+  }
+
+  const [playerRow] = await tx
+    .select({
+      id: players.id,
+      tournamentId: players.tournamentId,
+      steamId64: players.steamId64,
+      steamAccountId32: players.steamAccountId32,
+      steamProfileUrl: players.steamProfileUrl,
+      steamPersonaName: players.steamPersonaName,
+      steamAvatarUrl: players.steamAvatarUrl,
+      dotaRankTier: players.dotaRankTier,
+      steamSyncedAt: players.steamSyncedAt,
+    })
+    .from(players)
+    .where(
+      params.tournamentId
+        ? and(
+            eq(players.id, params.playerId),
+            eq(players.tournamentId, params.tournamentId),
+          )
+        : eq(players.id, params.playerId),
+    )
+    .limit(1);
+
+  if (!playerRow) {
+    throw new Error("LINK_PLAYER_NOT_FOUND");
+  }
+
+  let hasOtherPlayerWithUserSteam = false;
+  if (userRow.steamId64) {
+    const [otherPlayer] = await tx
+      .select({ id: players.id })
+      .from(players)
+      .where(
+        and(
+          eq(players.tournamentId, playerRow.tournamentId),
+          eq(players.steamId64, userRow.steamId64),
+          ne(players.id, playerRow.id),
+        ),
+      )
+      .limit(1);
+    hasOtherPlayerWithUserSteam = Boolean(otherPlayer);
+  }
+
+  let hasOtherUserWithPlayerSteam = false;
+  if (playerRow.steamId64) {
+    const [otherUser] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(eq(users.steamId64, playerRow.steamId64), ne(users.id, userRow.id)),
+      )
+      .limit(1);
+    hasOtherUserWithPlayerSteam = Boolean(otherUser);
+  }
+
+  const propPlan = planUserToPlayerSteamPropagation({
+    userSteamId64: userRow.steamId64,
+    playerSteamId64: playerRow.steamId64,
+    hasOtherPlayerWithUserSteamInTournament: hasOtherPlayerWithUserSteam,
+    hasOtherUserWithPlayerSteam,
+  });
+
+  if (!propPlan.ok) {
+    throw new SteamLinkConflictError(propPlan.error);
+  }
+
+  await tx
+    .update(players)
+    .set({ userId: null })
+    .where(
+      and(
+        eq(players.tournamentId, playerRow.tournamentId),
+        eq(players.userId, userRow.id),
+      ),
+    );
+
+  const playerSteamPatch =
+    propPlan.direction === "USER_TO_PLAYER"
+      ? {
+          steamId64: userRow.steamId64,
+          steamAccountId32: userRow.steamAccountId32,
+          steamProfileUrl: userRow.steamProfileUrl,
+          steamPersonaName: userRow.steamPersonaName,
+          steamAvatarUrl: userRow.steamAvatarUrl,
+          dotaRankTier: userRow.dotaRankTier,
+          steamSyncedAt: userRow.steamSyncedAt,
+        }
+      : {};
+
+  await tx
+    .update(players)
+    .set({
+      userId: userRow.id,
+      ...playerSteamPatch,
+    })
+    .where(eq(players.id, playerRow.id));
+
+  if (propPlan.direction === "PLAYER_TO_USER") {
+    await tx
+      .update(users)
+      .set({
+        steamId64: playerRow.steamId64,
+        steamAccountId32: playerRow.steamAccountId32,
+        steamProfileUrl: playerRow.steamProfileUrl,
+        steamPersonaName: playerRow.steamPersonaName,
+        steamAvatarUrl: playerRow.steamAvatarUrl,
+        dotaRankTier: playerRow.dotaRankTier,
+        steamSyncedAt: playerRow.steamSyncedAt,
+        updatedAt: params.now,
+      })
+      .where(eq(users.id, userRow.id));
+  }
+
+  const event = await recordRosterUpdatedEventInTx(
+    tx,
+    playerRow.tournamentId,
+    params.now,
+  );
+  return { tournamentId: playerRow.tournamentId, event };
+}
+
 export async function createUserInDb(input: {
   username: string;
   displayName: string;
@@ -99,8 +259,12 @@ export async function createUserInDb(input: {
   playerId?: string | null;
 }): Promise<UserAdminServiceResult> {
   const normalizedUsername = normalizeUsername(input.username);
+  let emittedRosterEvent: {
+    tournamentId: string;
+    event: TournamentLiveEvent;
+  } | null = null;
 
-  return db
+  const result = await db
     .transaction(async (tx): Promise<UserAdminServiceResult> => {
       const [existing] = await tx
         .select({ id: users.id })
@@ -162,20 +326,11 @@ export async function createUserInDb(input: {
       }
 
       if (input.playerId) {
-        const [player] = await tx
-          .select({ id: players.id, tournamentId: players.tournamentId })
-          .from(players)
-          .where(eq(players.id, input.playerId))
-          .limit(1);
-
-        if (!player) {
-          throw new Error("LINK_PLAYER_NOT_FOUND");
-        }
-
-        await tx
-          .update(players)
-          .set({ userId })
-          .where(eq(players.id, player.id));
+        emittedRosterEvent = await linkPlayerWithSteamPropagationInTx(tx, {
+          userId,
+          playerId: input.playerId,
+          now,
+        });
       }
 
       return {
@@ -207,8 +362,23 @@ export async function createUserInDb(input: {
           error: "Jogador selecionado para vínculo não encontrado.",
         };
       }
+      if (err instanceof SteamLinkConflictError) {
+        return {
+          ok: false,
+          code: "VALIDATION_ERROR",
+          error: err.message,
+        };
+      }
       throw err;
     });
+
+  if (result.ok && emittedRosterEvent) {
+    const emitted: { tournamentId: string; event: TournamentLiveEvent } =
+      emittedRosterEvent;
+    await publishTournamentEvent(emitted.tournamentId, emitted.event);
+  }
+
+  return result;
 }
 
 export async function updateUserInDb(input: {
@@ -222,7 +392,12 @@ export async function updateUserInDb(input: {
   teamId?: string | null;
   playerId?: string | null;
 }): Promise<UserAdminServiceResult> {
-  return db
+  const emittedRosterEvents: Array<{
+    tournamentId: string;
+    event: TournamentLiveEvent;
+  }> = [];
+
+  const result = await db
     .transaction(async (tx): Promise<UserAdminServiceResult> => {
       const [existing] = await tx
         .select({
@@ -341,37 +516,38 @@ export async function updateUserInDb(input: {
                   eq(players.userId, existing.id),
                 ),
               );
+            const event = await recordRosterUpdatedEventInTx(
+              tx,
+              input.tournamentId,
+              now,
+            );
+            emittedRosterEvents.push({
+              tournamentId: input.tournamentId,
+              event,
+            });
           } else {
+            const unlinkedRows = await tx
+              .select({ tournamentId: players.tournamentId })
+              .from(players)
+              .where(eq(players.userId, existing.id));
             await tx
               .update(players)
               .set({ userId: null })
               .where(eq(players.userId, existing.id));
+            for (const tid of new Set(
+              unlinkedRows.map((row) => row.tournamentId),
+            )) {
+              const event = await recordRosterUpdatedEventInTx(tx, tid, now);
+              emittedRosterEvents.push({ tournamentId: tid, event });
+            }
           }
         } else {
-          const [targetPlayer] = await tx
-            .select({ id: players.id, tournamentId: players.tournamentId })
-            .from(players)
-            .where(eq(players.id, input.playerId))
-            .limit(1);
-
-          if (!targetPlayer) {
-            throw new Error("LINK_PLAYER_NOT_FOUND");
-          }
-
-          await tx
-            .update(players)
-            .set({ userId: null })
-            .where(
-              and(
-                eq(players.tournamentId, targetPlayer.tournamentId),
-                eq(players.userId, existing.id),
-              ),
-            );
-
-          await tx
-            .update(players)
-            .set({ userId: existing.id })
-            .where(eq(players.id, targetPlayer.id));
+          const emitted = await linkPlayerWithSteamPropagationInTx(tx, {
+            userId: existing.id,
+            playerId: input.playerId,
+            now,
+          });
+          emittedRosterEvents.push(emitted);
         }
       }
 
@@ -404,8 +580,23 @@ export async function updateUserInDb(input: {
           error: "Jogador selecionado para vínculo não encontrado.",
         };
       }
+      if (err instanceof SteamLinkConflictError) {
+        return {
+          ok: false,
+          code: "VALIDATION_ERROR",
+          error: err.message,
+        };
+      }
       throw err;
     });
+
+  if (result.ok) {
+    for (const item of emittedRosterEvents) {
+      await publishTournamentEvent(item.tournamentId, item.event);
+    }
+  }
+
+  return result;
 }
 
 export async function linkUserToPlayerInDb(input: {
@@ -413,59 +604,81 @@ export async function linkUserToPlayerInDb(input: {
   tournamentId: string;
   playerId: string | null;
 }): Promise<UserAdminServiceResult<{ linked: true }>> {
-  return db.transaction(
-    async (tx): Promise<UserAdminServiceResult<{ linked: true }>> => {
-      const [user] = await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, input.userId))
-        .limit(1);
-      if (!user) {
-        return {
-          ok: false,
-          code: "NOT_FOUND",
-          error: "Usuário não encontrado.",
-        };
-      }
+  let emittedRosterEvent: {
+    tournamentId: string;
+    event: TournamentLiveEvent;
+  } | null = null;
 
-      await tx
-        .update(players)
-        .set({ userId: null })
-        .where(
-          and(
-            eq(players.tournamentId, input.tournamentId),
-            eq(players.userId, user.id),
-          ),
-        );
-
-      if (input.playerId !== null) {
-        const [player] = await tx
-          .select({ id: players.id })
-          .from(players)
-          .where(
-            and(
-              eq(players.id, input.playerId),
-              eq(players.tournamentId, input.tournamentId),
-            ),
-          )
+  const result = await db
+    .transaction(
+      async (tx): Promise<UserAdminServiceResult<{ linked: true }>> => {
+        const now = Date.now();
+        const [user] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, input.userId))
           .limit(1);
-        if (!player) {
+        if (!user) {
           return {
             ok: false,
-            code: "LINK_TARGET_NOT_FOUND",
-            error: "Jogador não encontrado neste campeonato.",
+            code: "NOT_FOUND",
+            error: "Usuário não encontrado.",
           };
         }
 
-        await tx
-          .update(players)
-          .set({ userId: user.id })
-          .where(eq(players.id, player.id));
-      }
+        if (input.playerId !== null) {
+          emittedRosterEvent = await linkPlayerWithSteamPropagationInTx(tx, {
+            userId: user.id,
+            playerId: input.playerId,
+            tournamentId: input.tournamentId,
+            now,
+          });
+        } else {
+          await tx
+            .update(players)
+            .set({ userId: null })
+            .where(
+              and(
+                eq(players.tournamentId, input.tournamentId),
+                eq(players.userId, user.id),
+              ),
+            );
+          const event = await recordRosterUpdatedEventInTx(
+            tx,
+            input.tournamentId,
+            now,
+          );
+          emittedRosterEvent = { tournamentId: input.tournamentId, event };
+        }
 
-      return { ok: true, data: { linked: true } };
-    },
-  );
+        return { ok: true, data: { linked: true } };
+      },
+    )
+    .catch((err: unknown): UserAdminServiceResult<{ linked: true }> => {
+      if (err instanceof Error && err.message === "LINK_PLAYER_NOT_FOUND") {
+        return {
+          ok: false,
+          code: "LINK_TARGET_NOT_FOUND",
+          error: "Jogador não encontrado neste campeonato.",
+        };
+      }
+      if (err instanceof SteamLinkConflictError) {
+        return {
+          ok: false,
+          code: "VALIDATION_ERROR",
+          error: err.message,
+        };
+      }
+      throw err;
+    });
+
+  if (result.ok && emittedRosterEvent) {
+    const emitted: { tournamentId: string; event: TournamentLiveEvent } =
+      emittedRosterEvent;
+    await publishTournamentEvent(emitted.tournamentId, emitted.event);
+  }
+
+  return result;
 }
 
 export async function linkUserToTeamCaptainInDb(input: {
