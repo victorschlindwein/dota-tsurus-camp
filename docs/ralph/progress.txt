@@ -6,3 +6,7 @@
 [SPEC07-01] Tabela match_predictions, migration 0002 aplicada no Neon, feature src/features/predictions (trava pré-jogo, breakdown/percentuais e ranking com desempate), rotas POST/GET de palpites e ranking e testes unitários (54/54)
 
 [SPEC07-02] MatchPredictionWidget (votação pré-jogo, barra de percentuais e lista de votantes), PredictionLeaderboard, integração em CompetitionBoard (/t/[slug]/bracket) e nova aba /t/[slug]/predictions com atualização via SSE; build e validação Chrome DevTools OK
+
+[SPEC08-01] Tabelas draft_simulations e draft_simulation_picks, migration 0003 aplicada no Neon, feature src/features/mock-draft (validação Snake Draft, trava pré-draft e ranking por acertos de time com desempate createdAt ASC), rotas GET/POST /api/tournaments/[slug]/mock-draft e ranking e testes unitários (65/65)
+
+[SPEC08-02] MockDraftBoardClient (simulador interativo Snake Draft, destaque de acertos pós-início, filtro/busca no pool), MockDraftLeaderboard, páginas /t/[slug]/mock-draft e redirect /tournaments/[slug]/mock-draft, aba Mock Draft e atualização SSE; build e validação Chrome DevTools OK

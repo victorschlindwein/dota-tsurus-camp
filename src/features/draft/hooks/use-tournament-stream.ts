@@ -167,6 +167,7 @@ function reduceSnapshotEvent(
 
 export interface UseTournamentStreamOptions {
   onMatchUpdated?: () => void;
+  onDraftUpdated?: () => void;
 }
 
 export interface UseTournamentStreamResult {
@@ -199,10 +200,15 @@ export function useTournamentStream(
     null,
   );
   const onMatchUpdatedRef = useRef(options?.onMatchUpdated);
+  const onDraftUpdatedRef = useRef(options?.onDraftUpdated);
 
   useEffect(() => {
     onMatchUpdatedRef.current = options?.onMatchUpdated;
   }, [options?.onMatchUpdated]);
+
+  useEffect(() => {
+    onDraftUpdatedRef.current = options?.onDraftUpdated;
+  }, [options?.onDraftUpdated]);
 
   const resync = useCallback(() => {
     lastSeqRef.current = 0;
@@ -250,8 +256,16 @@ export function useTournamentStream(
             current?.id === payload.pick.id ? null : current,
           );
         }, 5000);
+        onDraftUpdatedRef.current?.();
       } else if (payload.type === "draft_corrected") {
         setLastCommittedPick(null);
+        onDraftUpdatedRef.current?.();
+      } else if (
+        payload.type === "draft_state_changed" ||
+        payload.type === "tournament_phase_changed" ||
+        payload.type === "roster_updated"
+      ) {
+        onDraftUpdatedRef.current?.();
       } else if (payload.type === "DRAFT_CHAT_MESSAGE") {
         setLastChatMessage(payload.message);
       } else if (payload.type === "match_updated") {

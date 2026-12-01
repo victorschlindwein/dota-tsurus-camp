@@ -56,13 +56,13 @@
       "id": "SPEC08-01",
       "spec": "docs/specs/08-simulador-draft-ranking.md",
       "title": "Tabelas draft_simulations e draft_simulation_picks, migration, API de save pré-draft e cálculo de ranking",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC08-02",
       "spec": "docs/specs/08-simulador-draft-ranking.md",
       "title": "Tela interativa /tournaments/[slug]/mock-draft e visualização do Ranking de Simulações",
-      "passes": false
+      "passes": true
     }
   ]
 }
