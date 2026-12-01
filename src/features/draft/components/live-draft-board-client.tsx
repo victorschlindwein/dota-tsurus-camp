@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTournamentStream } from "@/features/draft/hooks/use-tournament-stream";
 import { useServerCountdown } from "@/features/draft/hooks/use-server-countdown";
+import { DraftLiveChat } from "./draft-live-chat";
 import {
   PickSourceBadge,
   PlayerRolesBadges,
@@ -59,6 +60,7 @@ export function LiveDraftBoardClient({
     connectionStatus,
     clockOffsetMs,
     lastCommittedPick,
+    lastChatMessage,
     resync,
   } = useTournamentStream(initialSnapshot.tournament.slug, initialSnapshot);
 
@@ -691,6 +693,13 @@ export function LiveDraftBoardClient({
           </div>
         )}
       </section>
+
+      <DraftLiveChat
+        tournamentSlug={snapshot.tournament.slug}
+        isAuthenticated={viewerRole !== null}
+        incomingMessage={lastChatMessage}
+        loginRedirectPath={`/t/${snapshot.tournament.slug}/draft`}
+      />
     </div>
   );
 }

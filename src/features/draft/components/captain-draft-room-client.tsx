@@ -21,6 +21,7 @@ import { useServerCountdown } from "@/features/draft/hooks/use-server-countdown"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { DraftLiveChat } from "./draft-live-chat";
 import { PlayerRolesBadges, formatPlayerSkillMeta } from "./role-badge";
 import type { PlayerRole } from "@/types/domain";
 import type { TournamentSnapshotDTO } from "@/types/realtime";
@@ -45,10 +46,8 @@ export function CaptainDraftRoomClient({
   teamName: string;
   teamTag: string;
 }) {
-  const { snapshot, connectionStatus, clockOffsetMs } = useTournamentStream(
-    initialSnapshot.tournament.slug,
-    initialSnapshot,
-  );
+  const { snapshot, connectionStatus, clockOffsetMs, lastChatMessage } =
+    useTournamentStream(initialSnapshot.tournament.slug, initialSnapshot);
   const countdown = useServerCountdown(snapshot.draftSession, clockOffsetMs);
 
   const [roleFilter, setRoleFilter] = useState<"ALL" | PlayerRole>("ALL");
@@ -424,6 +423,13 @@ export function CaptainDraftRoomClient({
           )}
         </section>
       </div>
+
+      <DraftLiveChat
+        tournamentSlug={snapshot.tournament.slug}
+        isAuthenticated={true}
+        incomingMessage={lastChatMessage}
+        loginRedirectPath={`/t/${snapshot.tournament.slug}/captain`}
+      />
     </div>
   );
 }

@@ -1,1 +1,2 @@
 [SPEC06-01] Tabela draft_chat_messages, migration aplicada no Neon, rotas GET/POST /api/tournaments/[slug]/draft/chat com rate limit Redis/Postgres, evento SSE DRAFT_CHAT_MESSAGE e testes
+[SPEC06-02] Componente DraftLiveChat integrado em LiveDraftBoardClient e CaptainDraftRoomClient com auto-scroll inteligente e CTA de login

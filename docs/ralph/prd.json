@@ -38,7 +38,7 @@
       "id": "SPEC06-02",
       "spec": "docs/specs/06-chat-ao-vivo-draft.md",
       "title": "Componente DraftLiveChat integrado à página do draft em tempo real",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC07-01",
