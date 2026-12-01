@@ -17,6 +17,7 @@ export function TournamentNavTabs({
     { href: `/t/${slug}`, label: "Visão Geral", exact: true },
     { href: `/t/${slug}/draft`, label: "Planilha de Draft", exact: false },
     { href: `/t/${slug}/bracket`, label: "Grupos & Playoffs", exact: false },
+    { href: `/t/${slug}/predictions`, label: "Bolão & Ranking", exact: false },
     ...(showCaptainTab
       ? [{ href: `/t/${slug}/captain`, label: "Sala do Capitão", exact: false }]
       : []),

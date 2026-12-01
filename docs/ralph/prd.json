@@ -50,7 +50,7 @@
       "id": "SPEC07-02",
       "spec": "docs/specs/07-palpites-partidas-ranking.md",
       "title": "UI de votação nas partidas, lista de votantes e aba/seção de Ranking de Palpites",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC08-01",
