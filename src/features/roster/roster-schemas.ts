@@ -29,12 +29,19 @@ const optionalTextSchema = z.preprocess((val) => {
   return trimmed.length === 0 ? null : trimmed;
 }, z.string().max(40).nullable());
 
+const optionalSteamIdentifierSchema = z.preprocess((val) => {
+  if (typeof val !== "string") return val ?? null;
+  const trimmed = val.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}, z.string().max(300, "O identificador Steam é muito longo.").nullable());
+
 export const createPlayerSchema = z.object({
   tournamentId: z.string().min(1),
   nickname: z.string().trim().min(1, "Nickname obrigatório.").max(40),
   mmr: optionalMmrSchema.default(null),
   rankLabel: optionalTextSchema.default(null),
   roles: playerRolesSchema,
+  steamIdentifier: optionalSteamIdentifierSchema.default(null),
 });
 
 export const updatePlayerSchema = z.object({
@@ -44,6 +51,8 @@ export const updatePlayerSchema = z.object({
   mmr: optionalMmrSchema.optional(),
   rankLabel: optionalTextSchema.optional(),
   roles: playerRolesSchema.optional(),
+  steamIdentifier: optionalSteamIdentifierSchema.optional(),
+  clearSteam: z.boolean().optional(),
 });
 
 export const deletePlayerSchema = z.object({

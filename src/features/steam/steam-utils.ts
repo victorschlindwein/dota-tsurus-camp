@@ -6,9 +6,9 @@ const MAX_ACCOUNT_ID = 4294967295;
 const MAX_ACCOUNT_ID_BIGINT = BigInt(MAX_ACCOUNT_ID);
 
 const STEAM_PROFILE_URL_REGEX =
-  /^https?:\/\/(?:www\.)?steamcommunity\.com\/profiles\/(\d+)\/?(?:\?.*)?$/i;
+  /^https?:\/\/(?:www\.)?steamcommunity\.com\/profiles\/(\d+)\/?(?:\?[^#]*)?(?:#.*)?$/i;
 const STEAM_VANITY_URL_REGEX =
-  /^https?:\/\/(?:www\.)?steamcommunity\.com\/id\/([a-zA-Z0-9_-]{2,64})\/?(?:\?.*)?$/i;
+  /^https?:\/\/(?:www\.)?steamcommunity\.com\/id\/([a-zA-Z0-9_-]{2,64})\/?(?:\?[^#]*)?(?:#.*)?$/i;
 
 const DOTA_RANK_MEDALS: Record<number, string> = {
   1: "Herald",
@@ -80,6 +80,122 @@ export function accountIdToSteamId64(accountId: number): string {
 }
 
 /**
+ * Safely converts a 17-digit SteamID64 string into a positive 32-bit Steam AccountID,
+ * returning `null` when invalid or out of range.
+ */
+export function trySteamId64ToAccountId(
+  steamId64: string | null | undefined,
+): number | null {
+  if (typeof steamId64 !== "string") {
+    return null;
+  }
+  return tryConvertSteamId64ToAccountId(steamId64.trim());
+}
+
+/**
+ * Builds the canonical Steam Community `/profiles/<steamId64>` URL.
+ */
+export function buildCanonicalSteamProfileUrl(steamId64: string): string {
+  return `https://steamcommunity.com/profiles/${steamId64.trim()}`;
+}
+
+/**
+ * Returns `true` when the player has a valid 17-digit SteamID64 (and consistent
+ * 32-bit AccountID when provided) ready for Dota 2 bot lobby invites and GSI matching.
+ */
+export function isPlayerReadyForBotLobby(player: {
+  steamId64?: string | null;
+  steamAccountId32?: number | null;
+}): boolean {
+  const derivedAccountId = trySteamId64ToAccountId(player.steamId64);
+  if (derivedAccountId === null) {
+    return false;
+  }
+
+  if (
+    player.steamAccountId32 !== null &&
+    player.steamAccountId32 !== undefined
+  ) {
+    if (
+      !Number.isInteger(player.steamAccountId32) ||
+      player.steamAccountId32 !== derivedAccountId
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export interface RawSteamColumns {
+  steamId64?: string | null;
+  steamAccountId32?: number | null;
+  steamProfileUrl?: string | null;
+  steamPersonaName?: string | null;
+  steamAvatarUrl?: string | null;
+  dotaRankTier?: number | null;
+  steamSyncedAt?: Date | number | null;
+}
+
+export interface EffectivePlayerSteamFields {
+  steamId64: string | null;
+  steamAccountId32: number | null;
+  steamProfileUrl: string | null;
+  steamPersonaName: string | null;
+  steamAvatarUrl: string | null;
+  dotaRankTier: number | null;
+  steamSyncedAt: number | null;
+  botLobbyReady: boolean;
+}
+
+/**
+ * Resolves effective Steam fields for a player using `COALESCE(player.*, user.*)`
+ * semantics, canonical URL/AccountID32 fallbacks, and `botLobbyReady`.
+ */
+export function resolveEffectivePlayerSteamFields(
+  playerCols: RawSteamColumns,
+  userCols?: RawSteamColumns | null,
+): EffectivePlayerSteamFields {
+  const steamId64 = playerCols.steamId64 ?? userCols?.steamId64 ?? null;
+  const rawAccountId32 =
+    playerCols.steamAccountId32 ?? userCols?.steamAccountId32 ?? null;
+  const steamAccountId32 =
+    rawAccountId32 ?? (steamId64 ? trySteamId64ToAccountId(steamId64) : null);
+  const rawProfileUrl =
+    playerCols.steamProfileUrl ?? userCols?.steamProfileUrl ?? null;
+  const steamProfileUrl =
+    rawProfileUrl ??
+    (steamId64 && steamAccountId32 !== null
+      ? buildCanonicalSteamProfileUrl(steamId64)
+      : null);
+  const steamPersonaName =
+    playerCols.steamPersonaName ?? userCols?.steamPersonaName ?? null;
+  const steamAvatarUrl =
+    playerCols.steamAvatarUrl ?? userCols?.steamAvatarUrl ?? null;
+  const dotaRankTier =
+    playerCols.dotaRankTier ?? userCols?.dotaRankTier ?? null;
+  const rawSyncedAt =
+    playerCols.steamSyncedAt ?? userCols?.steamSyncedAt ?? null;
+  const steamSyncedAt =
+    rawSyncedAt instanceof Date
+      ? rawSyncedAt.getTime()
+      : typeof rawSyncedAt === "number"
+        ? rawSyncedAt
+        : null;
+
+  return {
+    steamId64,
+    steamAccountId32,
+    steamProfileUrl,
+    steamPersonaName,
+    steamAvatarUrl,
+    dotaRankTier,
+    steamSyncedAt,
+    botLobbyReady: isPlayerReadyForBotLobby({ steamId64, steamAccountId32 }),
+  };
+}
+
+/**
  * Parses a SteamID64, 32-bit AccountID, `/profiles/<id>` URL, or `/id/<vanity>` URL.
  */
 export function parseSteamIdentifier(
@@ -93,7 +209,13 @@ export function parseSteamIdentifier(
     };
   }
 
-  const profileMatch = trimmed.match(STEAM_PROFILE_URL_REGEX);
+  const normalizedUrlCandidate = /^(?:www\.)?steamcommunity\.com\//i.test(
+    trimmed,
+  )
+    ? `https://${trimmed}`
+    : trimmed;
+
+  const profileMatch = normalizedUrlCandidate.match(STEAM_PROFILE_URL_REGEX);
   if (profileMatch) {
     const rawId = profileMatch[1] ?? "";
     const accountId = tryConvertSteamId64ToAccountId(rawId);
@@ -113,7 +235,7 @@ export function parseSteamIdentifier(
     };
   }
 
-  const vanityMatch = trimmed.match(STEAM_VANITY_URL_REGEX);
+  const vanityMatch = normalizedUrlCandidate.match(STEAM_VANITY_URL_REGEX);
   if (vanityMatch) {
     const vanity = vanityMatch[1] ?? "";
     return {

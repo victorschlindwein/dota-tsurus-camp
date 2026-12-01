@@ -20,6 +20,8 @@ export async function GET() {
         isActive: session.isActive,
         mustChangePassword: session.mustChangePassword,
         steamId64: session.steamId64,
+        steamAccountId32: session.steamAccountId32,
+        steamProfileUrl: session.steamProfileUrl,
         steamPersonaName: session.steamPersonaName,
         steamAvatarUrl: session.steamAvatarUrl,
         dotaRankTier: session.dotaRankTier,

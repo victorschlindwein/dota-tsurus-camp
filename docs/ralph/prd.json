@@ -68,7 +68,7 @@
       "id": "SPEC05B-01",
       "spec": "docs/specs/05b-steam-player-admin-sync.md",
       "title": "Schema, migration Drizzle, serviço de resolução SteamID64/32 e APIs Admin + Jogador",
-      "passes": false
+      "passes": true
     },
     {
       "id": "SPEC05B-02",

@@ -2,17 +2,29 @@
 
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, type DbExecutor } from "@/server/db/client";
-import { draftPicks, players, teams, tournaments } from "@/server/db/schema";
+import {
+  draftPicks,
+  players,
+  teams,
+  tournaments,
+  users,
+} from "@/server/db/schema";
 import { requireAdmin } from "@/server/auth/admin";
 import { generateCaptainToken } from "@/server/auth/captain";
-import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
 import {
-  getTournamentPlayersPublic,
-  getTournamentTeamsPublic,
-  recordTournamentEventInTx,
-} from "@/server/realtime/snapshot-builder";
+  CLEARED_STEAM_PERSISTENCE_FIELDS,
+  planAdminPlayerSteamSync,
+  toSteamPersistenceFields,
+} from "@/features/steam/player-steam-sync-core";
+import { publishTournamentEvent } from "@/server/realtime/redis-pubsub";
+import { recordRosterUpdatedEventInTx } from "@/server/realtime/snapshot-builder";
+import {
+  resolveAndFetchSteamProfile,
+  SteamServiceError,
+  type SteamProfileResult,
+} from "@/server/steam/steam-service";
 import {
   assignCaptainSchema,
   createPlayerSchema,
@@ -31,29 +43,13 @@ async function buildRosterUpdatedEvent(
   tournamentId: string,
   now: number,
 ): Promise<TournamentLiveEvent> {
-  const allPlayers = await getTournamentPlayersPublic(tournamentId, executor);
-  const publicTeams = await getTournamentTeamsPublic(
-    tournamentId,
-    allPlayers,
-    executor,
-  );
-  const availablePool = allPlayers.filter(
-    (p) => p.status === "AVAILABLE" && !p.isCaptain && p.teamId === null,
-  );
-  return recordTournamentEventInTx(
-    executor,
-    tournamentId,
-    {
-      type: "roster_updated",
-      teams: publicTeams,
-      availablePool,
-    },
-    now,
-  );
+  return recordRosterUpdatedEventInTx(executor, tournamentId, now);
 }
 
 function revalidateRosterPaths(slug: string): void {
   revalidatePath("/");
+  revalidatePath("/portal");
+  revalidatePath("/admin/players");
   revalidatePath(`/t/${slug}`);
   revalidatePath(`/t/${slug}/draft`);
   revalidatePath(`/admin/t/${slug}`);
@@ -87,6 +83,24 @@ export async function createPlayerAction(
       code: "VALIDATION_ERROR",
       error: parsed.error.issues[0]?.message ?? "Dados de jogador inválidos.",
     };
+  }
+
+  let resolvedSteam: SteamProfileResult | null = null;
+  if (parsed.data.steamIdentifier) {
+    try {
+      resolvedSteam = await resolveAndFetchSteamProfile(
+        parsed.data.steamIdentifier,
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        code: "VALIDATION_ERROR",
+        error:
+          error instanceof SteamServiceError
+            ? error.message
+            : "Não foi possível resolver o perfil Steam informado.",
+      };
+    }
   }
 
   let slug = "";
@@ -138,9 +152,73 @@ export async function createPlayerAction(
         };
       }
 
+      let autoLinkedUserId: string | null = null;
+      let steamInsertFields: Record<string, unknown> = {};
+
+      if (resolvedSteam) {
+        const persistenceFields = toSteamPersistenceFields(
+          resolvedSteam,
+          new Date(now),
+        );
+
+        const [steamConflict] = await tx
+          .select({ id: players.id })
+          .from(players)
+          .where(
+            and(
+              eq(players.tournamentId, t.id),
+              eq(players.steamId64, persistenceFields.steamId64),
+            ),
+          )
+          .limit(1);
+
+        if (steamConflict) {
+          return {
+            ok: false,
+            code: "VALIDATION_ERROR",
+            error:
+              "Esta conta Steam já está vinculada a outro jogador neste campeonato.",
+          };
+        }
+
+        const [matchedUser] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.steamId64, persistenceFields.steamId64))
+          .limit(1);
+
+        if (matchedUser) {
+          const [otherLinkedPlayer] = await tx
+            .select({ id: players.id })
+            .from(players)
+            .where(
+              and(
+                eq(players.tournamentId, t.id),
+                eq(players.userId, matchedUser.id),
+              ),
+            )
+            .limit(1);
+
+          if (!otherLinkedPlayer) {
+            autoLinkedUserId = matchedUser.id;
+          }
+
+          await tx
+            .update(users)
+            .set({
+              ...persistenceFields,
+              updatedAt: now,
+            })
+            .where(eq(users.id, matchedUser.id));
+        }
+
+        steamInsertFields = { ...persistenceFields };
+      }
+
       await tx.insert(players).values({
         id: playerId,
         tournamentId: t.id,
+        userId: autoLinkedUserId,
         nickname: parsed.data.nickname,
         mmr: parsed.data.mmr,
         rankLabel: parsed.data.rankLabel,
@@ -149,6 +227,7 @@ export async function createPlayerAction(
         teamId: null,
         isCaptain: false,
         draftSlot: null,
+        ...steamInsertFields,
         createdAt: now,
       });
 
@@ -178,6 +257,28 @@ export async function updatePlayerAction(
       code: "VALIDATION_ERROR",
       error: parsed.error.issues[0]?.message ?? "Dados de jogador inválidos.",
     };
+  }
+
+  let resolvedSteam: SteamProfileResult | null = null;
+  if (
+    !parsed.data.clearSteam &&
+    typeof parsed.data.steamIdentifier === "string" &&
+    parsed.data.steamIdentifier.trim().length > 0
+  ) {
+    try {
+      resolvedSteam = await resolveAndFetchSteamProfile(
+        parsed.data.steamIdentifier,
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        code: "VALIDATION_ERROR",
+        error:
+          error instanceof SteamServiceError
+            ? error.message
+            : "Não foi possível resolver o perfil Steam informado.",
+      };
+    }
   }
 
   let slug = "";
@@ -241,6 +342,113 @@ export async function updatePlayerAction(
         }
       }
 
+      let steamUpdateFields: Record<string, unknown> = {};
+      if (
+        parsed.data.clearSteam === true ||
+        parsed.data.steamIdentifier === null
+      ) {
+        if (existing.userId) {
+          const [linkedUser] = await tx
+            .select({ id: users.id, steamId64: users.steamId64 })
+            .from(users)
+            .where(eq(users.id, existing.userId))
+            .limit(1);
+
+          if (
+            linkedUser &&
+            linkedUser.steamId64 !== null &&
+            (existing.steamId64 === null ||
+              linkedUser.steamId64 === existing.steamId64)
+          ) {
+            await tx
+              .update(users)
+              .set({
+                ...CLEARED_STEAM_PERSISTENCE_FIELDS,
+                updatedAt: now,
+              })
+              .where(eq(users.id, linkedUser.id));
+          }
+        }
+        steamUpdateFields = { ...CLEARED_STEAM_PERSISTENCE_FIELDS };
+      } else if (resolvedSteam) {
+        const persistenceFields = toSteamPersistenceFields(
+          resolvedSteam,
+          new Date(now),
+        );
+
+        const [tournamentConflict] = await tx
+          .select({ id: players.id })
+          .from(players)
+          .where(
+            and(
+              eq(players.tournamentId, t.id),
+              eq(players.steamId64, persistenceFields.steamId64),
+              ne(players.id, existing.id),
+            ),
+          )
+          .limit(1);
+
+        const [matchedUser] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.steamId64, persistenceFields.steamId64))
+          .limit(1);
+
+        let matchedUserAlreadyLinkedInTournament = false;
+        if (matchedUser) {
+          const [otherLinkedPlayer] = await tx
+            .select({ id: players.id })
+            .from(players)
+            .where(
+              and(
+                eq(players.tournamentId, t.id),
+                eq(players.userId, matchedUser.id),
+                ne(players.id, existing.id),
+              ),
+            )
+            .limit(1);
+          matchedUserAlreadyLinkedInTournament = Boolean(otherLinkedPlayer);
+        }
+
+        const plan = planAdminPlayerSteamSync({
+          player: {
+            id: existing.id,
+            tournamentId: t.id,
+            userId: existing.userId,
+          },
+          hasTournamentSteamConflict: Boolean(tournamentConflict),
+          matchedUserBySteam: matchedUser
+            ? {
+                id: matchedUser.id,
+                alreadyLinkedInTournament: matchedUserAlreadyLinkedInTournament,
+              }
+            : null,
+        });
+
+        if (!plan.ok) {
+          return {
+            ok: false,
+            code: "VALIDATION_ERROR",
+            error: plan.error,
+          };
+        }
+
+        if (plan.updateUserId) {
+          await tx
+            .update(users)
+            .set({
+              ...persistenceFields,
+              updatedAt: now,
+            })
+            .where(eq(users.id, plan.updateUserId));
+        }
+
+        steamUpdateFields = {
+          userId: plan.nextPlayerUserId,
+          ...persistenceFields,
+        };
+      }
+
       await tx
         .update(players)
         .set({
@@ -254,6 +462,7 @@ export async function updatePlayerAction(
           ...(parsed.data.roles !== undefined
             ? { roles: parsed.data.roles }
             : {}),
+          ...steamUpdateFields,
         })
         .where(eq(players.id, existing.id));
 
