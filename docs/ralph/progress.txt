@@ -1,0 +1,1 @@
+[SPEC04-01] Função pura filterPlayers (OR/AND, busca, disponibilidade) e 10 testes unitários em src/features/players/player-filters(.test).ts
