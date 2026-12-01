@@ -74,7 +74,7 @@
       "id": "SPEC05B-02",
       "spec": "docs/specs/05b-steam-player-admin-sync.md",
       "title": "UI visível do Jogador no header/perfil/inscrição, UI do Admin em /admin/players e testes",
-      "passes": false
+      "passes": true
     }
   ]
 }

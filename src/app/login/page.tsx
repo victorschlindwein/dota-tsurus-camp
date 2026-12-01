@@ -15,7 +15,11 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           {searchParams.then((sp) => (
             <LoginGate
               rawRedirect={
-                typeof sp.redirect === "string" ? sp.redirect : undefined
+                typeof sp.redirect === "string"
+                  ? sp.redirect
+                  : typeof sp.next === "string"
+                    ? sp.next
+                    : undefined
               }
             />
           ))}
