@@ -25,8 +25,8 @@ Você é o Redator do Guia de Uso do `dota-tsurus-camp`. Seu trabalho é garanti
 1. Identifique, pela spec e pelo diff, quais perfis e telas mudaram.
 2. Confirme o comportamento no código e/ou na aplicação rodando (rótulos reais, regras, travas).
 3. Atualize o guia seguindo a estrutura e o tom da skill `user-guide`.
-4. Capture os prints necessários conforme a skill (script oficial de captura, se existir; credenciais sempre via variáveis de ambiente).
-5. Rode `npx prettier --write docs/guia/guia-de-uso.md` (e `README.md`, se alterado) e verifique que não há imagens órfãs nem links quebrados.
+4. **Prints:** no dia a dia, **não** capture — apenas liste no relatório os prints afetados. Só no **release** (`develop` → `main`) ou a pedido explícito, rode `npm run docs:screens` e confira o resultado (sem imagens órfãs nem links quebrados).
+5. Rode `npx prettier --write docs/guia/guia-de-uso.md` (e `README.md`, se alterado).
 
 # Critério de Pronto
-Reporte ao Orquestrador: seções alteradas, prints adicionados/removidos e qualquer divergência encontrada entre spec, código e interface. Se a entrega não tiver impacto no usuário final, reporte `SEM IMPACTO NO GUIA` com a justificativa.
+Reporte ao Orquestrador: seções alteradas, prints afetados (pendentes para o release) ou regenerados e qualquer divergência encontrada entre spec, código e interface. Se a entrega não tiver impacto no usuário final, reporte `SEM IMPACTO NO GUIA` com a justificativa.

@@ -7,7 +7,8 @@
 - [ ] `npm run lint` sem erros
 - [ ] `npm run build` concluído
 - [ ] Validação no navegador (sem erros de console) para mudanças de interface
-- [ ] **Guia de Uso** (`docs/guia/guia-de-uso.md`) atualizado com prints — ou não se aplica porque: <!-- justifique -->
+- [ ] **Guia de Uso**: texto atualizado — ou não se aplica porque: <!-- justifique -->
+- [ ] **Somente PR de release (`develop` → `main`)**: `npm run docs:screens` executado e prints conferidos
 - [ ] Migrations novas listadas abaixo (aplicar em develop e produção)
 
 ## Migrations

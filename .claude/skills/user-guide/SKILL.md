@@ -45,22 +45,28 @@ Regras de encaixe de conteúdo novo:
 
 ## 4. Prints de Tela
 
+### Quando atualizar prints (fluxo em duas velocidades)
+
+- **Entregas do dia a dia (PR → `develop`):** atualize **apenas o texto** do guia. **Não** rode o script de prints nem capture telas. Se a entrega muda ou cria telas, liste os prints afetados na seção "Impacto no Guia de Uso" da spec (ou no relatório da entrega) — eles serão regenerados no release. É aceitável que, entre releases, um print mostre a versão anterior de uma tela.
+- **Release (PR `develop` → `main`) ou pedido explícito do usuário:** rode `npm run docs:screens` (fonte oficial e única dos prints), confira visualmente o resultado e ajuste o texto ao redor dos prints que mudaram. Prints novos referenciados no texto durante o dia a dia passam a existir aqui.
+
+### Convenções
+
 - **Local:** `docs/guia/img/`. **Nome:** `NN-descricao-kebab.png` (NN = dois dígitos, sequencial; ao inserir no meio, use o próximo número livre — não renumere arquivos existentes à toa).
 - **Referência no Markdown:** caminho relativo `img/NN-descricao.png`, com texto alternativo descritivo em português.
 - **Captura:** viewport **1400×900**, `deviceScaleFactor: 1`, PNG, tela inteira visível (sem `fullPage`, salvo quando essencial). Aguarde ~1,5–2 s após o carregamento (páginas com tempo real nunca chegam a `networkidle`).
-- **Ferramenta:**
-  1. Se existir o script de captura versionado do projeto (verifique `package.json` por um script `docs:screens` ou similar), **use-o** — ele é a fonte oficial dos prints.
-  2. Caso contrário, use um script Playwright temporário (fora do repositório ou removido ao final) com o Chrome em `/usr/bin/google-chrome`, ou o MCP `chrome-devtools` para telas públicas.
+- **Ferramenta:** `npm run docs:screens` (ver `docs/specs/10-captura-prints-guia-de-uso.md`). Só na ausência dele, use um script Playwright temporário (fora do repositório ou removido ao final) com o Chrome em `/usr/bin/google-chrome`.
+- **Novo print:** se uma tela nova precisa de print, ele deve entrar no manifesto do script (`e2e/docs-screens/`) — peça ao Orquestrador para delegar ao `backend-engineer`. Não capture prints avulsos fora do script.
 - **Credenciais:** logins de teste devem ler a senha de variáveis de ambiente (`.env.local`, ex.: `SEED_ADMIN_PASSWORD`). **Nunca** digite senhas em chamadas de ferramenta MCP nem as escreva em arquivos versionados.
 - **Dados:** use o campeonato de exemplo do seed ou um campeonato temporário criado e **apagado** pelo próprio script. Não altere dados reais de campeonatos.
 - Verifique o console durante a captura: print com erro visível na tela **não** entra no guia.
-- Todo print referenciado deve existir e todo arquivo em `docs/guia/img/` deve estar referenciado (sem órfãos).
+- **No release**, todo print referenciado deve existir e todo arquivo em `docs/guia/img/` deve estar referenciado (sem órfãos).
 
 ## 5. Checklist de Atualização
 
 - [ ] Li a spec da entrega e a seção **"Impacto no Guia de Uso"**.
 - [ ] Atualizei as seções afetadas (perfil, admin, glossário, checklist, FAQ, sumário).
 - [ ] Rótulos e regras conferidos no código/aplicação.
-- [ ] Prints novos/alterados capturados; prints obsoletos removidos; nenhum link quebrado.
+- [ ] Prints afetados listados para o próximo release (dia a dia) **ou** `npm run docs:screens` executado e prints conferidos (release).
 - [ ] `npx prettier --check docs/guia/guia-de-uso.md README.md` sem erros.
 - [ ] O link para o guia continua no topo do `README.md`.
