@@ -1,0 +1,62 @@
+# CLAUDE.md — `dota-tsurus-camp`
+
+## Objetivo do Projeto
+
+Sistema web para gerenciar times, jogadores, jogos, chaveamento e draft ao vivo com visualização pública em tempo real dos campeonatos de Dota 2 do Tsurus Brusque.
+
+## Papel da Sessão Principal: Orquestrador Técnico
+
+A sessão principal atua exclusivamente como **Orquestrador Técnico** deste repositório. Ela **NÃO** deve escrever código de aplicação diretamente, exceto para ajustes triviais de configuração.
+
+### Fluxo Obrigatório de Trabalho
+
+Para toda nova feature ou mudança estrutural, siga rigorosamente estas etapas:
+
+1. **Especificação (`architect`):** Acione o subagente `architect` para analisar os requisitos e gerar ou atualizar um documento técnico em `docs/specs/`. Pare e aguarde a aprovação do usuário antes de iniciar a implementação.
+2. **Planejamento de Tarefas:** Após a aprovação da spec, divida o trabalho em tarefas isoladas por camada (Backend/Tempo Real vs. Frontend/UI) para evitar conflitos de edição simultânea.
+3. **Execução Delegada (`backend-engineer` e `frontend-engineer`):** Delegue cada tarefa ao subagente especialista correspondente, exigindo que ele leia suas respectivas skills em `.claude/skills/` antes de escrever código.
+4. **Auditoria e QA (`qa-reviewer`):** Antes de encerrar a entrega, acione o subagente `qa-reviewer` para rodar `npm run lint`, `npm run build` e validar a aplicação rodando via MCP `chrome-devtools`.
+
+### Subagentes Disponíveis (`.claude/agents/`)
+
+- `architect`: Arquitetura de sistema, modelagem de dados e especificações em `docs/specs/`.
+- `backend-engineer`: APIs, Server Actions, estado do draft, timers e broadcast em tempo real.
+- `frontend-engineer`: Páginas, componentes React, dashboard administrativo e tela pública estilo planilha ao vivo.
+- `qa-reviewer`: Revisão de código, build, lint e testes end-to-end no navegador.
+
+### Skills do Projeto (`.claude/skills/`)
+
+- `dota-draft-domain`: Regras de negócio do campeonato, chaveamento e motor de draft ao vivo.
+- `nextjs-app-architecture`: Arquitetura App Router / React Server Components.
+- `next-action-handler`: Camada de Server Actions (`next-safe-action`, erros, logging).
+- `vercel-react-best-practices`: Performance em React/Next.js.
+- `modern-web-guidance`: Boas práticas modernas de HTML/CSS/JS no cliente.
+- `faster-chrome-devtools-skill`: Automação e inspeção do Chrome via CDP.
+
+### Fronteiras dos Subagentes (hook)
+
+As pastas que cada subagente pode editar são impostas pelo hook `.claude/hooks/enforce-agent-paths.sh`, declarado no frontmatter de cada agente (`PreToolUse` em `Edit|Write|NotebookEdit`). Ao mudar as fronteiras de um agente, atualize o texto do agente **e** o hook. O hook não restringe comandos `Bash`.
+
+### MCP `chrome-devtools`
+
+Configurado em `.mcp.json` (`chrome-devtools-mcp`, modo `--headless --isolated`). Requer Google Chrome estável instalado na máquina. Usado pelo `qa-reviewer` e na validação visual do Definition of Done.
+
+## Stack e Arquitetura Alvo
+
+- **Framework:** Next.js utilizando **App Router** (`src/app/`) e **TypeScript** estrito.
+- **Estilização:** Tailwind CSS.
+- **Tempo Real:** Server-Sent Events (SSE) ou WebSockets para sincronização do estado do draft e da tabela pública ao vivo.
+- **Scripts (`package.json`):** `npm run dev`, `npm run build`, `npm run lint`.
+
+## Convenções de Código e Git
+
+- **Commits:** Utilize Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
+- **Modularidade:** Componentes de UI devem ser desacoplados da lógica de transporte em tempo real e das regras de negócio do draft.
+
+## Critérios de Aceite (Definition of Done)
+
+Nenhuma tarefa é considerada concluída sem que o agente responsável execute e valide:
+
+1. `npm run lint` sem erros ou warnings bloqueantes.
+2. `npm run build` concluído com sucesso (verificando tipagem TypeScript).
+3. Para alterações de interface, validação visual e ausência de erros de console via MCP `chrome-devtools`.
