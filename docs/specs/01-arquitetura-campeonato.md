@@ -27,14 +27,14 @@ Fornecer uma plataforma web local/self-hosted para organizar campeonatos de Dota
 
 ### 1.3 Princípios Arquiteturais
 
-Alinhado a `AGENTS.md` e à skill `nextjs-app-architecture`:
+Alinhado a `CLAUDE.md` e à skill `nextjs-app-architecture`:
 
 1. **Pages compõem, nunca buscam dados (Renderização Dinâmica com `cacheComponents: false`):** `src/app/**/page.tsx` e `layout.tsx` permanecem síncronos (`params.then()` / `searchParams.then()`), rendem o shell estático imediatamente e posicionam `<Suspense>` e `<ErrorBoundary>` ao redor dos componentes de feature. No MVP, `cacheComponents` permanece `false`, priorizando leitura dinâmica direta no servidor + SSE + `revalidatePath()`/`refresh()`, sem `'use cache'`, `cacheTag`, `updateTag` ou arquivos `<domain>-cache.ts`.
 2. **Feature-Sliced RSC:** Domínios vivem em `src/features/<domain>/` com `<domain>-queries.ts` (`import 'server-only'`), `<domain>-actions.ts` (`'use server'`), `<domain>-schemas.ts` (Zod) e `components/` com `*Skeleton` co-localizado ao final do arquivo do componente.
 3. **Desacoplamento Transporte / Regra / UI:**
    - Regras de negócio (Snake Draft, desempate Round Robin, geração e progressão da chave Asymmetric Double Elimination) são funções TypeScript puras e determinísticas, sem dependência de React, HTTP ou banco.
    - Transporte em tempo real (SSE + `EventSource`) vive em hooks/módulos isolados; componentes visuais apenas consomem snapshots e ações tipadas.
-4. **Simplicidade de Validação nas Actions:** Embora `.agents/skills/next-action-handler/` documente uma stack baseada em `better-auth` + `next-safe-action` + `pino`, o MVP não utiliza contas de usuário (`better-auth`). Adotamos diretamente o padrão enxuto da skill `nextjs-app-architecture`: Server Actions com `'use server'`, validação Zod, checagem explícita de auth no servidor (`requireAdmin` / `requireCaptain`) e retorno em união discriminada (`{ ok: true, ... } | { ok: false, code, error }`).
+4. **Simplicidade de Validação nas Actions:** Embora `.claude/skills/next-action-handler/` documente uma stack baseada em `better-auth` + `next-safe-action` + `pino`, o MVP não utiliza contas de usuário (`better-auth`). Adotamos diretamente o padrão enxuto da skill `nextjs-app-architecture`: Server Actions com `'use server'`, validação Zod, checagem explícita de auth no servidor (`requireAdmin` / `requireCaptain`) e retorno em união discriminada (`{ ok: true, ... } | { ok: false, code, error }`).
 5. **Governança God Mode com Integridade Referencial:** Intervenções manuais do Admin executam dentro de transações SQLite `BEGIN IMMEDIATE` que preservam invariantes do Snake Draft e do grafo acíclico direcionado (DAG) de playoffs mediante propagação e reversão em cascata determinística.
 
 ---
