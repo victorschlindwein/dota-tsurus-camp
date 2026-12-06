@@ -7,6 +7,7 @@ import type {
   PlayerRole,
   TeamDTO,
   TournamentStatus,
+  UserRole,
 } from "./domain";
 
 export interface DraftPickDTO {
@@ -101,6 +102,17 @@ export interface TournamentSnapshotDTO {
   hasUnresolvedTie: boolean;
 }
 
+export interface DraftChatMessageDTO {
+  id: number;
+  tournamentId: string;
+  userId: string;
+  authorName: string;
+  authorRole: UserRole;
+  authorAvatarUrl: string | null;
+  content: string;
+  createdAt: number; // epoch ms
+}
+
 interface BaseSSEEvent {
   seq: number;
   serverTime: number;
@@ -150,6 +162,10 @@ export type TournamentLiveEvent =
       type: "roster_updated";
       teams: TeamDTO[];
       availablePool: PlayerDTO[];
+    })
+  | (BaseSSEEvent & {
+      type: "DRAFT_CHAT_MESSAGE";
+      message: DraftChatMessageDTO;
     })
   | (BaseSSEEvent & {
       type: "heartbeat";

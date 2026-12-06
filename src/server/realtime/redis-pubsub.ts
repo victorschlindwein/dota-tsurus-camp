@@ -38,6 +38,14 @@ export function buildTournamentEventsKey(
   return `${envPrefix}:tournament:${tournamentId}:events`;
 }
 
+export function buildTournamentChatRateLimitKey(
+  tournamentId: string,
+  userId: string,
+  envPrefix: string = getRedisEnvPrefix(),
+): string {
+  return `${envPrefix}:tournament:${tournamentId}:chat_rl:${userId}`;
+}
+
 function resolveRedisCredentials(
   env: Record<string, string | undefined> = process.env,
 ): { url: string; token: string } | null {
@@ -134,5 +142,36 @@ export async function getLatestTournamentSeqFromRedis(
       error,
     );
     return null;
+  }
+}
+
+export type ChatRateLimitStatus =
+  "ALLOWED" | "RATE_LIMITED" | "REDIS_UNAVAILABLE";
+
+/**
+ * Attempts to acquire a per-user chat rate-limit lock in Upstash Redis (`NX` + `EX`).
+ * Returns `"REDIS_UNAVAILABLE"` on missing config or transient Redis errors so Postgres fallback can enforce the cooldown.
+ */
+export async function checkAndAcquireChatRateLimit(
+  tournamentId: string,
+  userId: string,
+  cooldownSeconds = 2,
+): Promise<ChatRateLimitStatus> {
+  const client = getRedisClient();
+  if (!client) return "REDIS_UNAVAILABLE";
+
+  const key = buildTournamentChatRateLimitKey(tournamentId, userId);
+  try {
+    const result = await client.set(key, "1", {
+      ex: cooldownSeconds,
+      nx: true,
+    });
+    return result === "OK" ? "ALLOWED" : "RATE_LIMITED";
+  } catch (error) {
+    console.error(
+      `[redis-pubsub] Failed to acquire chat rate limit for tournament=${tournamentId} user=${userId}:`,
+      error,
+    );
+    return "REDIS_UNAVAILABLE";
   }
 }

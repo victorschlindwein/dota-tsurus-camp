@@ -28,6 +28,17 @@ import {
   PlayerRolesBadges,
   formatPlayerSkillMeta,
 } from "@/features/draft/components/role-badge";
+import {
+  BotLobbyReadyBadge,
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
+import { PlayerFilterBar } from "@/features/players/components/player-filter-bar";
+import {
+  DEFAULT_PLAYER_FILTER_CRITERIA,
+  filterPlayers,
+  type PlayerFilterCriteria,
+} from "@/features/players/player-filters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -88,6 +99,7 @@ export function RosterManagerClient({
   const [roles, setRoles] = useState<PlayerRole[]>(["POS_1"]);
   const [mmr, setMmr] = useState("");
   const [rankLabel, setRankLabel] = useState("");
+  const [steamIdentifier, setSteamIdentifier] = useState("");
 
   // Edição inline de jogador
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
@@ -95,6 +107,8 @@ export function RosterManagerClient({
   const [editRoles, setEditRoles] = useState<PlayerRole[]>(["POS_1"]);
   const [editMmr, setEditMmr] = useState("");
   const [editRankLabel, setEditRankLabel] = useState("");
+  const [editSteamIdentifier, setEditSteamIdentifier] = useState("");
+  const [editClearSteam, setEditClearSteam] = useState(false);
 
   // Novo time
   const [teamName, setTeamName] = useState("");
@@ -116,6 +130,11 @@ export function RosterManagerClient({
   const [draftOrderInputs, setDraftOrderInputs] = useState<
     Record<string, string>
   >({});
+
+  // Filtro da lista de jogadores
+  const [filterCriteria, setFilterCriteria] = useState<PlayerFilterCriteria>(
+    DEFAULT_PLAYER_FILTER_CRITERIA,
+  );
 
   // Confirmação de remoção
   const [deleteConfirm, setDeleteConfirm] = useState<
@@ -139,6 +158,11 @@ export function RosterManagerClient({
     );
   }, [availablePool, teams]);
 
+  const filteredPlayers = useMemo(
+    () => filterPlayers(allPlayers, filterCriteria),
+    [allPlayers, filterCriteria],
+  );
+
   const handleCreatePlayer = (e: React.FormEvent) => {
     e.preventDefault();
     if (roles.length === 0) {
@@ -147,12 +171,14 @@ export function RosterManagerClient({
     }
     setFeedback(null);
     startTransition(async () => {
+      const trimmedSteam = steamIdentifier.trim();
       const res = await createPlayerAction({
         tournamentId,
         nickname,
         roles,
         mmr: mmr.trim() === "" ? null : Number(mmr),
         rankLabel: rankLabel.trim() === "" ? null : rankLabel.trim(),
+        steamIdentifier: trimmedSteam === "" ? null : trimmedSteam,
       });
       if (!res.ok) {
         setFeedback({ type: "error", text: res.error });
@@ -162,6 +188,7 @@ export function RosterManagerClient({
       setRoles(["POS_1"]);
       setMmr("");
       setRankLabel("");
+      setSteamIdentifier("");
       setFeedback({ type: "ok", text: "Jogador cadastrado com sucesso." });
     });
   };
@@ -172,6 +199,8 @@ export function RosterManagerClient({
     setEditRoles(normalizePlayerRoles(p.roles));
     setEditMmr(p.mmr !== null ? String(p.mmr) : "");
     setEditRankLabel(p.rankLabel ?? "");
+    setEditSteamIdentifier("");
+    setEditClearSteam(false);
   };
 
   const handleSavePlayer = (playerId: string) => {
@@ -181,6 +210,7 @@ export function RosterManagerClient({
     }
     setFeedback(null);
     startTransition(async () => {
+      const trimmedSteam = editSteamIdentifier.trim();
       const res = await updatePlayerAction({
         tournamentId,
         playerId,
@@ -188,12 +218,19 @@ export function RosterManagerClient({
         roles: editRoles,
         mmr: editMmr.trim() === "" ? null : Number(editMmr),
         rankLabel: editRankLabel.trim() === "" ? null : editRankLabel.trim(),
+        ...(editClearSteam
+          ? { clearSteam: true }
+          : trimmedSteam.length > 0
+            ? { steamIdentifier: trimmedSteam }
+            : {}),
       });
       if (!res.ok) {
         setFeedback({ type: "error", text: res.error });
         return;
       }
       setEditingPlayerId(null);
+      setEditSteamIdentifier("");
+      setEditClearSteam(false);
       setFeedback({ type: "ok", text: "Jogador atualizado." });
     });
   };
@@ -519,6 +556,29 @@ export function RosterManagerClient({
               </div>
             </div>
 
+            <div className="sm:col-span-2 space-y-1">
+              <label
+                className="text-xs text-slate-300"
+                htmlFor="new-player-steam"
+              >
+                Steam (ID64, AccountID32 ou URL) — opcional
+              </label>
+              <input
+                id="new-player-steam"
+                name="steamIdentifier"
+                type="text"
+                maxLength={300}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={!canAddPlayers}
+                value={steamIdentifier}
+                onChange={(e) => setSteamIdentifier(e.target.value)}
+                placeholder="Ex.: 76561198012345678, 52079950 ou steamcommunity.com/id/..."
+                className="h-9 w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 text-sm text-white placeholder:text-slate-500 disabled:opacity-50"
+              />
+            </div>
+
             <fieldset
               disabled={!canAddPlayers}
               className="sm:col-span-2 space-y-2 rounded-lg border border-slate-800 bg-[#090d16] p-3 disabled:opacity-50"
@@ -770,14 +830,25 @@ export function RosterManagerClient({
 
                   {/* Capitão */}
                   <div className="rounded-lg border border-slate-800 bg-[#0e1522] p-2.5 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="flex items-center gap-1.5 font-semibold text-amber-300">
                         <Crown className="h-3.5 w-3.5" />
                         Capitão:
                       </span>
                       {captain ? (
-                        <span className="font-semibold text-white">
-                          {captain.nickname}
+                        <span className="flex items-center gap-1.5 font-semibold text-white min-w-0">
+                          {captain.steamAvatarUrl ? (
+                            <SteamAvatar
+                              avatarUrl={captain.steamAvatarUrl}
+                              size="xs"
+                              alt=""
+                            />
+                          ) : null}
+                          <span className="truncate">{captain.nickname}</span>
+                          <DotaMedalBadge
+                            rankTier={captain.dotaRankTier}
+                            compact
+                          />
                         </span>
                       ) : (
                         <span className="text-rose-300">Sem capitão</span>
@@ -873,7 +944,10 @@ export function RosterManagerClient({
 
       {/* Lista de Jogadores */}
       <section className="rounded-xl border border-slate-800 bg-[#0e1522] p-5 space-y-4">
-        <h3 className="text-base font-bold text-white">
+        <h3
+          id="roster-all-players-heading"
+          className="text-base font-bold text-white"
+        >
           Todos os Jogadores ({allPlayers.length})
         </h3>
 
@@ -882,194 +956,299 @@ export function RosterManagerClient({
             Nenhum jogador cadastrado neste campeonato.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-800 uppercase tracking-wider text-slate-400">
-                  <th className="py-2 pr-3">Nickname</th>
-                  <th className="py-2 px-3">Posição</th>
-                  <th className="py-2 px-3">MMR / Rank</th>
-                  <th className="py-2 px-3">Status</th>
-                  <th className="py-2 pl-3 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {allPlayers.map((player) => {
-                  const isEditing = editingPlayerId === player.id;
-                  const team = player.teamId
-                    ? teams.find((t) => t.id === player.teamId)
-                    : null;
+          <div className="space-y-4">
+            <PlayerFilterBar
+              criteria={filterCriteria}
+              onChange={setFilterCriteria}
+              totalCount={allPlayers.length}
+              filteredCount={filteredPlayers.length}
+              showAvailabilityToggle
+            />
 
-                  return (
-                    <tr key={player.id} className="hover:bg-slate-800/20">
-                      <td className="py-2 pr-3 font-semibold text-white">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editNickname}
-                            onChange={(e) => setEditNickname(e.target.value)}
-                            className="h-7 w-36 rounded border border-slate-700 bg-[#090d16] px-2 text-xs text-white"
-                          />
-                        ) : (
-                          player.nickname
-                        )}
-                      </td>
-                      <td className="py-2 px-3">
-                        {isEditing ? (
-                          <div className="space-y-1">
-                            <div
-                              role="group"
-                              aria-label={`Posições de ${player.nickname}`}
-                              className="flex flex-wrap items-center gap-1"
-                            >
-                              {PLAYER_ROLE_ORDER.map((r) => {
-                                const selected = editRoles.includes(r);
-                                return (
+            {filteredPlayers.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-sm text-slate-400">
+                Nenhum jogador encontrado com os filtros atuais.
+              </div>
+            ) : (
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="roster-all-players-heading"
+                className="overflow-x-auto"
+              >
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-800 uppercase tracking-wider text-slate-400">
+                      <th className="py-2 pr-3">Nickname</th>
+                      <th className="py-2 px-3">Posição</th>
+                      <th className="py-2 px-3">MMR / Rank</th>
+                      <th className="py-2 px-3">Steam / Bot Lobby</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 pl-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {filteredPlayers.map((player) => {
+                      const isEditing = editingPlayerId === player.id;
+                      const team = player.teamId
+                        ? teams.find((t) => t.id === player.teamId)
+                        : null;
+
+                      return (
+                        <tr key={player.id} className="hover:bg-slate-800/20">
+                          <td className="py-2 pr-3 font-semibold text-white">
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                aria-label={`Nickname de ${player.nickname}`}
+                                value={editNickname}
+                                onChange={(e) =>
+                                  setEditNickname(e.target.value)
+                                }
+                                className="h-7 w-36 rounded border border-slate-700 bg-[#090d16] px-2 text-xs text-white"
+                              />
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                {player.steamAvatarUrl ? (
+                                  <SteamAvatar
+                                    avatarUrl={player.steamAvatarUrl}
+                                    size="xs"
+                                    alt=""
+                                  />
+                                ) : null}
+                                <span>{player.nickname}</span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-3">
+                            {isEditing ? (
+                              <div className="space-y-1">
+                                <div
+                                  role="group"
+                                  aria-label={`Posições de ${player.nickname}`}
+                                  className="flex flex-wrap items-center gap-1"
+                                >
+                                  {PLAYER_ROLE_ORDER.map((r) => {
+                                    const selected = editRoles.includes(r);
+                                    return (
+                                      <button
+                                        key={r}
+                                        type="button"
+                                        aria-pressed={selected}
+                                        title={PLAYER_ROLE_LABELS[r]}
+                                        onClick={() =>
+                                          setEditRoles((curr) =>
+                                            toggleRoleSelection(curr, r),
+                                          )
+                                        }
+                                        className={cn(
+                                          "rounded border px-1.5 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer",
+                                          selected
+                                            ? "border-amber-500/60 bg-amber-500/20 text-amber-200"
+                                            : "border-slate-700 bg-[#090d16] text-slate-400 hover:text-white",
+                                        )}
+                                      >
+                                        {PLAYER_ROLE_SHORT_LABELS[r]}
+                                      </button>
+                                    );
+                                  })}
                                   <button
-                                    key={r}
                                     type="button"
-                                    aria-pressed={selected}
-                                    title={PLAYER_ROLE_LABELS[r]}
+                                    aria-pressed={
+                                      editRoles.length ===
+                                      PLAYER_ROLE_ORDER.length
+                                    }
                                     onClick={() =>
                                       setEditRoles((curr) =>
-                                        toggleRoleSelection(curr, r),
+                                        toggleAllRolesSelection(curr),
                                       )
                                     }
                                     className={cn(
                                       "rounded border px-1.5 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer",
-                                      selected
-                                        ? "border-amber-500/60 bg-amber-500/20 text-amber-200"
-                                        : "border-slate-700 bg-[#090d16] text-slate-400 hover:text-white",
+                                      editRoles.length ===
+                                        PLAYER_ROLE_ORDER.length
+                                        ? "border-violet-400/60 bg-violet-500/20 text-violet-200"
+                                        : "border-slate-700 bg-[#090d16] text-slate-300 hover:text-white",
                                     )}
                                   >
-                                    {PLAYER_ROLE_SHORT_LABELS[r]}
+                                    Todas
                                   </button>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                aria-pressed={
-                                  editRoles.length === PLAYER_ROLE_ORDER.length
-                                }
-                                onClick={() =>
-                                  setEditRoles((curr) =>
-                                    toggleAllRolesSelection(curr),
-                                  )
-                                }
-                                className={cn(
-                                  "rounded border px-1.5 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer",
-                                  editRoles.length === PLAYER_ROLE_ORDER.length
-                                    ? "border-violet-400/60 bg-violet-500/20 text-violet-200"
-                                    : "border-slate-700 bg-[#090d16] text-slate-300 hover:text-white",
-                                )}
-                              >
-                                Todas
-                              </button>
-                            </div>
-                            {editRoles.length === 0 ? (
-                              <p
-                                role="alert"
-                                className="text-[11px] text-rose-400"
-                              >
-                                Selecione pelo menos 1 posição.
-                              </p>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <PlayerRolesBadges roles={player.roles} compact />
-                        )}
-                      </td>
-                      <td className="py-2 px-3 text-slate-300 tabular-nums">
-                        {isEditing ? (
-                          <div className="flex gap-1">
-                            <input
-                              type="number"
-                              value={editMmr}
-                              onChange={(e) => setEditMmr(e.target.value)}
-                              placeholder="MMR"
-                              className="h-7 w-20 rounded border border-slate-700 bg-[#090d16] px-1.5 font-mono text-xs text-white"
-                            />
-                            <input
-                              type="text"
-                              value={editRankLabel}
-                              onChange={(e) => setEditRankLabel(e.target.value)}
-                              placeholder="Rank"
-                              className="h-7 w-24 rounded border border-slate-700 bg-[#090d16] px-1.5 text-xs text-white"
-                            />
-                          </div>
-                        ) : (
-                          (formatPlayerSkillMeta(
-                            player.mmr,
-                            player.rankLabel,
-                          ) ?? <span className="text-slate-500">—</span>)
-                        )}
-                      </td>
-                      <td className="py-2 px-3">
-                        {player.isCaptain ? (
-                          <Badge variant="gold">
-                            Capitão {team ? `[${team.tag}]` : ""}
-                          </Badge>
-                        ) : player.status === "DRAFTED" ? (
-                          <Badge variant="sky">
-                            Draftado {team ? `[${team.tag}]` : ""}
-                          </Badge>
-                        ) : (
-                          <Badge variant="radiant">Disponível</Badge>
-                        )}
-                      </td>
-                      <td className="py-2 pl-3 text-right">
-                        {isEditing ? (
-                          <div className="inline-flex gap-1">
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              disabled={isPending || editRoles.length === 0}
-                              onClick={() => handleSavePlayer(player.id)}
-                            >
-                              Salvar
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setEditingPlayerId(null)}
-                            >
-                              Cancelar
-                            </Button>
-                          </div>
-                        ) : (
-                          <div className="inline-flex gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => startEditPlayer(player)}
-                              title="Editar jogador"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </Button>
-                            {canModifyTeams ? (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                title="Remover jogador"
-                                onClick={() =>
-                                  setDeleteConfirm({
-                                    kind: "player",
-                                    id: player.id,
-                                    label: player.nickname,
-                                  })
-                                }
-                              >
-                                <Trash2 className="h-3.5 w-3.5 text-rose-400" />
-                              </Button>
-                            ) : null}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                                </div>
+                                {editRoles.length === 0 ? (
+                                  <p
+                                    role="alert"
+                                    className="text-[11px] text-rose-400"
+                                  >
+                                    Selecione pelo menos 1 posição.
+                                  </p>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <PlayerRolesBadges roles={player.roles} compact />
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-slate-300 tabular-nums">
+                            {isEditing ? (
+                              <div className="flex gap-1">
+                                <input
+                                  type="number"
+                                  aria-label={`MMR de ${player.nickname}`}
+                                  value={editMmr}
+                                  onChange={(e) => setEditMmr(e.target.value)}
+                                  placeholder="MMR"
+                                  className="h-7 w-20 rounded border border-slate-700 bg-[#090d16] px-1.5 font-mono text-xs text-white"
+                                />
+                                <input
+                                  type="text"
+                                  aria-label={`Rank de ${player.nickname}`}
+                                  value={editRankLabel}
+                                  onChange={(e) =>
+                                    setEditRankLabel(e.target.value)
+                                  }
+                                  placeholder="Rank"
+                                  className="h-7 w-24 rounded border border-slate-700 bg-[#090d16] px-1.5 text-xs text-white"
+                                />
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <DotaMedalBadge
+                                  rankTier={player.dotaRankTier}
+                                  compact
+                                />
+                                {formatPlayerSkillMeta(
+                                  player.mmr,
+                                  player.rankLabel,
+                                ) ? (
+                                  <span>
+                                    {formatPlayerSkillMeta(
+                                      player.mmr,
+                                      player.rankLabel,
+                                    )}
+                                  </span>
+                                ) : !player.dotaRankTier ? (
+                                  <span className="text-slate-500">—</span>
+                                ) : null}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-3">
+                            {isEditing ? (
+                              <div className="space-y-1.5 min-w-48">
+                                <input
+                                  type="text"
+                                  aria-label={`Steam de ${player.nickname}`}
+                                  autoCorrect="off"
+                                  autoCapitalize="none"
+                                  spellCheck={false}
+                                  disabled={editClearSteam}
+                                  value={editSteamIdentifier}
+                                  onChange={(e) =>
+                                    setEditSteamIdentifier(e.target.value)
+                                  }
+                                  placeholder={
+                                    player.steamId64
+                                      ? "Novo ID64, ID32 ou URL..."
+                                      : "ID64, AccountID32 ou URL..."
+                                  }
+                                  className="h-7 w-full rounded border border-slate-700 bg-[#090d16] px-2 text-xs text-white placeholder:text-slate-500 disabled:opacity-50"
+                                />
+                                {player.steamId64 ? (
+                                  <label className="inline-flex items-center gap-1.5 text-[11px] text-rose-300 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={editClearSteam}
+                                      onChange={(e) =>
+                                        setEditClearSteam(e.target.checked)
+                                      }
+                                      className="h-3.5 w-3.5 accent-rose-500"
+                                    />
+                                    <span>Limpar Steam</span>
+                                  </label>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <BotLobbyReadyBadge
+                                  ready={Boolean(player.botLobbyReady)}
+                                  compact
+                                />
+                                {player.steamAccountId32 !== null &&
+                                player.steamAccountId32 !== undefined ? (
+                                  <p className="font-mono text-[11px] text-slate-400 tabular-nums">
+                                    ID32: {player.steamAccountId32}
+                                  </p>
+                                ) : null}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-3">
+                            {player.isCaptain ? (
+                              <Badge variant="gold">
+                                Capitão {team ? `[${team.tag}]` : ""}
+                              </Badge>
+                            ) : player.status === "DRAFTED" ? (
+                              <Badge variant="sky">
+                                Draftado {team ? `[${team.tag}]` : ""}
+                              </Badge>
+                            ) : (
+                              <Badge variant="radiant">Disponível</Badge>
+                            )}
+                          </td>
+                          <td className="py-2 pl-3 text-right">
+                            {isEditing ? (
+                              <div className="inline-flex gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={isPending || editRoles.length === 0}
+                                  onClick={() => handleSavePlayer(player.id)}
+                                >
+                                  Salvar
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setEditingPlayerId(null)}
+                                >
+                                  Cancelar
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="inline-flex gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => startEditPlayer(player)}
+                                  title="Editar jogador"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                </Button>
+                                {canModifyTeams ? (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    title="Remover jogador"
+                                    onClick={() =>
+                                      setDeleteConfirm({
+                                        kind: "player",
+                                        id: player.id,
+                                        label: player.nickname,
+                                      })
+                                    }
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 text-rose-400" />
+                                  </Button>
+                                ) : null}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </section>

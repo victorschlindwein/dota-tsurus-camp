@@ -8,7 +8,9 @@ import {
   teams,
   tournamentEvents,
   tournaments,
+  users,
 } from "@/server/db/schema";
+import { resolveEffectivePlayerSteamFields } from "@/features/steam/steam-utils";
 import { isValidPlayerRole, normalizePlayerRoles } from "@/lib/utils";
 import { buildPickOrderTeamIds } from "@/features/draft/draft-engine";
 import { computeGroupStandings } from "@/features/tournament/standings-engine";
@@ -56,23 +58,62 @@ export async function getTournamentPlayersPublic(
       teamId: players.teamId,
       isCaptain: players.isCaptain,
       draftSlot: players.draftSlot,
+      playerSteamId64: players.steamId64,
+      playerSteamAccountId32: players.steamAccountId32,
+      playerSteamProfileUrl: players.steamProfileUrl,
+      playerSteamPersonaName: players.steamPersonaName,
+      playerSteamAvatarUrl: players.steamAvatarUrl,
+      playerDotaRankTier: players.dotaRankTier,
+      playerSteamSyncedAt: players.steamSyncedAt,
+      userSteamId64: users.steamId64,
+      userSteamAccountId32: users.steamAccountId32,
+      userSteamProfileUrl: users.steamProfileUrl,
+      userSteamPersonaName: users.steamPersonaName,
+      userSteamAvatarUrl: users.steamAvatarUrl,
+      userDotaRankTier: users.dotaRankTier,
+      userSteamSyncedAt: users.steamSyncedAt,
     })
     .from(players)
+    .leftJoin(users, eq(players.userId, users.id))
     .where(eq(players.tournamentId, tournamentId))
     .orderBy(asc(players.createdAt), asc(players.nickname));
 
-  return rows.map((r) => ({
-    id: r.id,
-    tournamentId: r.tournamentId,
-    nickname: r.nickname,
-    mmr: r.mmr,
-    rankLabel: r.rankLabel,
-    roles: normalizeRolesColumn(r.roles),
-    status: r.status as PlayerStatus,
-    teamId: r.teamId,
-    isCaptain: r.isCaptain,
-    draftSlot: r.draftSlot,
-  }));
+  return rows.map((r) => {
+    const steam = resolveEffectivePlayerSteamFields(
+      {
+        steamId64: r.playerSteamId64,
+        steamAccountId32: r.playerSteamAccountId32,
+        steamProfileUrl: r.playerSteamProfileUrl,
+        steamPersonaName: r.playerSteamPersonaName,
+        steamAvatarUrl: r.playerSteamAvatarUrl,
+        dotaRankTier: r.playerDotaRankTier,
+        steamSyncedAt: r.playerSteamSyncedAt,
+      },
+      {
+        steamId64: r.userSteamId64,
+        steamAccountId32: r.userSteamAccountId32,
+        steamProfileUrl: r.userSteamProfileUrl,
+        steamPersonaName: r.userSteamPersonaName,
+        steamAvatarUrl: r.userSteamAvatarUrl,
+        dotaRankTier: r.userDotaRankTier,
+        steamSyncedAt: r.userSteamSyncedAt,
+      },
+    );
+
+    return {
+      id: r.id,
+      tournamentId: r.tournamentId,
+      nickname: r.nickname,
+      mmr: r.mmr,
+      rankLabel: r.rankLabel,
+      roles: normalizeRolesColumn(r.roles),
+      status: r.status as PlayerStatus,
+      teamId: r.teamId,
+      isCaptain: r.isCaptain,
+      draftSlot: r.draftSlot,
+      ...steam,
+    };
+  });
 }
 
 /**
@@ -353,6 +394,10 @@ type EventPayloadWithoutHeader =
   | Omit<
       Extract<TournamentLiveEvent, { type: "roster_updated" }>,
       "seq" | "serverTime" | "tournamentId"
+    >
+  | Omit<
+      Extract<TournamentLiveEvent, { type: "DRAFT_CHAT_MESSAGE" }>,
+      "seq" | "serverTime" | "tournamentId"
     >;
 
 /**
@@ -396,4 +441,34 @@ export async function recordTournamentEventInTx(
   });
 
   return fullEvent;
+}
+
+/**
+ * Rebuilds teams & availablePool for a tournament and records a `roster_updated`
+ * event inside the active write transaction.
+ */
+export async function recordRosterUpdatedEventInTx(
+  executor: DbExecutor,
+  tournamentId: string,
+  now = Date.now(),
+): Promise<TournamentLiveEvent> {
+  const allPlayers = await getTournamentPlayersPublic(tournamentId, executor);
+  const publicTeams = await getTournamentTeamsPublic(
+    tournamentId,
+    allPlayers,
+    executor,
+  );
+  const availablePool = allPlayers.filter(
+    (p) => p.status === "AVAILABLE" && !p.isCaptain && p.teamId === null,
+  );
+  return recordTournamentEventInTx(
+    executor,
+    tournamentId,
+    {
+      type: "roster_updated",
+      teams: publicTeams,
+      availablePool,
+    },
+    now,
+  );
 }

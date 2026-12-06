@@ -1,8 +1,20 @@
 import Link from "next/link";
-import { LayoutDashboard, LogIn, Shield, Swords, Users } from "lucide-react";
+import {
+  LayoutDashboard,
+  Link2,
+  LogIn,
+  Shield,
+  Swords,
+  UserCheck,
+  Users,
+} from "lucide-react";
 import { getCurrentSession } from "@/server/auth/session";
 import { LogoutButtonClient } from "@/features/auth/components/logout-button-client";
 import { UserRoleBadge } from "@/features/auth/components/user-role-badge";
+import {
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function SiteBrand() {
@@ -71,6 +83,16 @@ export async function SiteHeader() {
                     Admin
                   </Link>
                   <Link
+                    href="/admin/players"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:border-amber-500/50 hover:text-amber-300 transition-colors"
+                  >
+                    <UserCheck
+                      className="h-3.5 w-3.5 text-amber-400"
+                      aria-hidden="true"
+                    />
+                    Jogadores
+                  </Link>
+                  <Link
                     href="/admin/users"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-200 hover:border-amber-500/50 hover:text-amber-300 transition-colors"
                   >
@@ -83,12 +105,47 @@ export async function SiteHeader() {
                 </>
               ) : null}
 
-              <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0e1522] px-2.5 py-1">
-                <UserRoleBadge role={session.role} />
-                <span className="max-w-32 truncate text-xs font-medium text-slate-200">
-                  {session.displayName}
-                </span>
-              </div>
+              {!session.steamId64 ? (
+                <Link
+                  href="/portal#steam-link"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 hover:border-sky-400/60 transition-colors"
+                >
+                  <Link2
+                    className="h-3.5 w-3.5 text-sky-300"
+                    aria-hidden="true"
+                  />
+                  Vincular Steam
+                </Link>
+              ) : null}
+
+              {session.steamId64 ? (
+                <Link
+                  href="/portal#steam-link"
+                  title="Gerenciar integração Steam no portal"
+                  className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0e1522] px-2.5 py-1 hover:border-sky-500/50 hover:bg-slate-900 transition-colors"
+                >
+                  <SteamAvatar
+                    avatarUrl={session.steamAvatarUrl}
+                    size="xs"
+                    priority
+                    alt=""
+                  />
+                  <UserRoleBadge role={session.role} />
+                  <span className="max-w-32 truncate text-xs font-medium text-slate-200">
+                    {session.displayName}
+                  </span>
+                  {session.dotaRankTier ? (
+                    <DotaMedalBadge rankTier={session.dotaRankTier} compact />
+                  ) : null}
+                </Link>
+              ) : (
+                <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0e1522] px-2.5 py-1">
+                  <UserRoleBadge role={session.role} />
+                  <span className="max-w-32 truncate text-xs font-medium text-slate-200">
+                    {session.displayName}
+                  </span>
+                </div>
+              )}
 
               <LogoutButtonClient />
             </>

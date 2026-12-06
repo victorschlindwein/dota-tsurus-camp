@@ -1,0 +1,80 @@
+{
+  "project": "dota-tsurus-camp",
+  "baseBranch": "develop",
+  "workBranch": "feat/ralph-specs-04-08",
+  "qualityGate": "npm run typecheck && npm run lint && npm run test",
+  "tasks": [
+    {
+      "id": "SPEC04-01",
+      "spec": "docs/specs/04-multifiltro-jogadores.md",
+      "title": "Função pura de multi-filtro de jogadores (OR/AND, busca, disponibilidade) + testes",
+      "passes": true
+    },
+    {
+      "id": "SPEC04-02",
+      "spec": "docs/specs/04-multifiltro-jogadores.md",
+      "title": "Componente PlayerFilterBar integrado na listagem de jogadores e tela de draft",
+      "passes": true
+    },
+    {
+      "id": "SPEC05-01",
+      "spec": "docs/specs/05-integracao-perfil-steam.md",
+      "title": "Migration Drizzle para campos Steam/OpenDota em users e serviço de resolução/fetch Steam+OpenDota",
+      "passes": true
+    },
+    {
+      "id": "SPEC05-02",
+      "spec": "docs/specs/05-integracao-perfil-steam.md",
+      "title": "Endpoint POST /api/profile/steam e UI de vinculação + exibição de avatar e medalha",
+      "passes": true
+    },
+    {
+      "id": "SPEC06-01",
+      "spec": "docs/specs/06-chat-ao-vivo-draft.md",
+      "title": "Tabela draft_chat_messages, migration e rotas GET/POST /api/tournaments/[slug]/draft/chat com Redis/SSE",
+      "passes": true
+    },
+    {
+      "id": "SPEC06-02",
+      "spec": "docs/specs/06-chat-ao-vivo-draft.md",
+      "title": "Componente DraftLiveChat integrado à página do draft em tempo real",
+      "passes": true
+    },
+    {
+      "id": "SPEC07-01",
+      "spec": "docs/specs/07-palpites-partidas-ranking.md",
+      "title": "Tabela match_predictions, migration, API de palpite com trava pré-jogo e query de ranking com desempate",
+      "passes": true
+    },
+    {
+      "id": "SPEC07-02",
+      "spec": "docs/specs/07-palpites-partidas-ranking.md",
+      "title": "UI de votação nas partidas, lista de votantes e aba/seção de Ranking de Palpites",
+      "passes": true
+    },
+    {
+      "id": "SPEC08-01",
+      "spec": "docs/specs/08-simulador-draft-ranking.md",
+      "title": "Tabelas draft_simulations e draft_simulation_picks, migration, API de save pré-draft e cálculo de ranking",
+      "passes": true
+    },
+    {
+      "id": "SPEC08-02",
+      "spec": "docs/specs/08-simulador-draft-ranking.md",
+      "title": "Tela interativa /tournaments/[slug]/mock-draft e visualização do Ranking de Simulações",
+      "passes": true
+    },
+    {
+      "id": "SPEC05B-01",
+      "spec": "docs/specs/05b-steam-player-admin-sync.md",
+      "title": "Schema, migration Drizzle, serviço de resolução SteamID64/32 e APIs Admin + Jogador",
+      "passes": true
+    },
+    {
+      "id": "SPEC05B-02",
+      "spec": "docs/specs/05b-steam-player-admin-sync.md",
+      "title": "UI visível do Jogador no header/perfil/inscrição, UI do Admin em /admin/players e testes",
+      "passes": true
+    }
+  ]
+}

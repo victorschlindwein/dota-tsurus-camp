@@ -10,7 +10,9 @@ import {
   pgTable,
   serial,
   text,
+  timestamp,
   uniqueIndex,
+  varchar,
 } from "drizzle-orm/pg-core";
 import type { PlayerRole } from "../../types/domain.ts";
 import type { TournamentLiveEvent } from "../../types/realtime.ts";
@@ -69,6 +71,13 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: userRoleEnum("role").notNull().default("MEMBER"),
   displayName: text("display_name").notNull(),
+  steamId64: varchar("steam_id64", { length: 20 }).unique(),
+  steamAccountId32: bigint("steam_account_id32", { mode: "number" }),
+  steamProfileUrl: text("steam_profile_url"),
+  steamPersonaName: text("steam_persona_name"),
+  steamAvatarUrl: text("steam_avatar_url"),
+  dotaRankTier: integer("dota_rank_tier"),
+  steamSyncedAt: timestamp("steam_synced_at", { mode: "date" }),
   isActive: boolean("is_active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
@@ -187,6 +196,13 @@ export const players = pgTable(
     }),
     isCaptain: boolean("is_captain").notNull().default(false),
     draftSlot: integer("draft_slot"),
+    steamId64: varchar("steam_id64", { length: 20 }),
+    steamAccountId32: bigint("steam_account_id32", { mode: "number" }),
+    steamProfileUrl: text("steam_profile_url"),
+    steamPersonaName: text("steam_persona_name"),
+    steamAvatarUrl: text("steam_avatar_url"),
+    dotaRankTier: integer("dota_rank_tier"),
+    steamSyncedAt: timestamp("steam_synced_at", { mode: "date" }),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
@@ -199,7 +215,12 @@ export const players = pgTable(
       table.tournamentId,
       table.userId,
     ),
+    uniqueIndex("uq_players_tournament_steam_id64").on(
+      table.tournamentId,
+      table.steamId64,
+    ),
     index("idx_players_pool").on(table.tournamentId, table.status),
+    index("idx_players_steam_id64").on(table.steamId64),
     check("chk_players_mmr", sql`${table.mmr} IS NULL OR ${table.mmr} >= 0`),
     check(
       "chk_players_roles",
@@ -353,5 +374,113 @@ export const tournamentEvents = pgTable(
   },
   (table) => [
     uniqueIndex("uq_tournament_events_seq").on(table.tournamentId, table.seq),
+  ],
+);
+
+export const draftChatMessages = pgTable(
+  "draft_chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_draft_chat_tournament_created").on(
+      table.tournamentId,
+      table.createdAt,
+      table.id,
+    ),
+    check(
+      "chk_draft_chat_content_len",
+      sql`char_length(${table.content}) BETWEEN 1 AND 280`,
+    ),
+  ],
+);
+
+export const matchPredictions = pgTable(
+  "match_predictions",
+  {
+    id: serial("id").primaryKey(),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => matches.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    predictedWinnerTeamId: text("predicted_winner_team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_match_predictions_match_user").on(
+      table.matchId,
+      table.userId,
+    ),
+    index("idx_match_predictions_tournament_match").on(
+      table.tournamentId,
+      table.matchId,
+    ),
+    index("idx_match_predictions_tournament_user").on(
+      table.tournamentId,
+      table.userId,
+    ),
+  ],
+);
+
+export const draftSimulations = pgTable(
+  "draft_simulations",
+  {
+    id: serial("id").primaryKey(),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_draft_simulations_tournament_user").on(
+      table.tournamentId,
+      table.userId,
+    ),
+  ],
+);
+
+export const draftSimulationPicks = pgTable(
+  "draft_simulation_picks",
+  {
+    id: serial("id").primaryKey(),
+    simulationId: integer("simulation_id")
+      .notNull()
+      .references(() => draftSimulations.id, { onDelete: "cascade" }),
+    pickOrder: integer("pick_order").notNull(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("uq_draft_simulation_picks_sim_order").on(
+      table.simulationId,
+      table.pickOrder,
+    ),
+    uniqueIndex("uq_draft_simulation_picks_sim_player").on(
+      table.simulationId,
+      table.playerId,
+    ),
+    index("idx_draft_simulation_picks_sim").on(table.simulationId),
   ],
 );

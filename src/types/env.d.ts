@@ -15,6 +15,7 @@ declare global {
       QSTASH_TOKEN?: string;
       QSTASH_CURRENT_SIGNING_KEY?: string;
       QSTASH_NEXT_SIGNING_KEY?: string;
+      STEAM_WEB_API_KEY?: string;
       NEXT_PUBLIC_APP_URL?: string;
       SEED_ADMIN_USERNAME?: string;
       SEED_ADMIN_PASSWORD?: string;

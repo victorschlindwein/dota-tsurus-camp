@@ -11,6 +11,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { getCurrentSession } from "@/server/auth/session";
+import { resolveEffectivePlayerSteamFields } from "@/features/steam/steam-utils";
 import { isValidPlayerRole, normalizePlayerRoles } from "@/lib/utils";
 import type {
   DraftSessionState,
@@ -268,6 +269,13 @@ export interface MemberPortalDTO {
     displayName: string;
     role: UserRole;
     mustChangePassword: boolean;
+    steamId64: string | null;
+    steamAccountId32: number | null;
+    steamProfileUrl: string | null;
+    steamPersonaName: string | null;
+    steamAvatarUrl: string | null;
+    dotaRankTier: number | null;
+    steamSyncedAt: number | null;
   };
   tournaments: MemberPortalTournamentEntryDTO[];
 }
@@ -327,8 +335,23 @@ export async function getMemberPortalData(): Promise<MemberPortalDTO | null> {
         teamId: players.teamId,
         isCaptain: players.isCaptain,
         draftSlot: players.draftSlot,
+        playerSteamId64: players.steamId64,
+        playerSteamAccountId32: players.steamAccountId32,
+        playerSteamProfileUrl: players.steamProfileUrl,
+        playerSteamPersonaName: players.steamPersonaName,
+        playerSteamAvatarUrl: players.steamAvatarUrl,
+        playerDotaRankTier: players.dotaRankTier,
+        playerSteamSyncedAt: players.steamSyncedAt,
+        userSteamId64: users.steamId64,
+        userSteamAccountId32: users.steamAccountId32,
+        userSteamProfileUrl: users.steamProfileUrl,
+        userSteamPersonaName: users.steamPersonaName,
+        userSteamAvatarUrl: users.steamAvatarUrl,
+        userDotaRankTier: users.dotaRankTier,
+        userSteamSyncedAt: users.steamSyncedAt,
       })
       .from(players)
+      .leftJoin(users, eq(players.userId, users.id))
       .orderBy(asc(players.draftSlot), asc(players.nickname)),
     db
       .select({
@@ -373,6 +396,27 @@ export async function getMemberPortalData(): Promise<MemberPortalDTO | null> {
   const myPlayerByTournament = new Map<string, PlayerDTO>();
 
   for (const row of playerRows) {
+    const steam = resolveEffectivePlayerSteamFields(
+      {
+        steamId64: row.playerSteamId64,
+        steamAccountId32: row.playerSteamAccountId32,
+        steamProfileUrl: row.playerSteamProfileUrl,
+        steamPersonaName: row.playerSteamPersonaName,
+        steamAvatarUrl: row.playerSteamAvatarUrl,
+        dotaRankTier: row.playerDotaRankTier,
+        steamSyncedAt: row.playerSteamSyncedAt,
+      },
+      {
+        steamId64: row.userSteamId64,
+        steamAccountId32: row.userSteamAccountId32,
+        steamProfileUrl: row.userSteamProfileUrl,
+        steamPersonaName: row.userSteamPersonaName,
+        steamAvatarUrl: row.userSteamAvatarUrl,
+        dotaRankTier: row.userDotaRankTier,
+        steamSyncedAt: row.userSteamSyncedAt,
+      },
+    );
+
     const dto: PlayerDTO = {
       id: row.id,
       tournamentId: row.tournamentId,
@@ -384,6 +428,7 @@ export async function getMemberPortalData(): Promise<MemberPortalDTO | null> {
       teamId: row.teamId,
       isCaptain: row.isCaptain,
       draftSlot: row.draftSlot,
+      ...steam,
     };
 
     if (row.teamId) {
@@ -544,6 +589,13 @@ export async function getMemberPortalData(): Promise<MemberPortalDTO | null> {
       displayName: session.displayName,
       role: session.role,
       mustChangePassword: session.mustChangePassword,
+      steamId64: session.steamId64,
+      steamAccountId32: session.steamAccountId32,
+      steamProfileUrl: session.steamProfileUrl,
+      steamPersonaName: session.steamPersonaName,
+      steamAvatarUrl: session.steamAvatarUrl,
+      dotaRankTier: session.dotaRankTier,
+      steamSyncedAt: session.steamSyncedAt,
     },
     tournaments: entries,
   };

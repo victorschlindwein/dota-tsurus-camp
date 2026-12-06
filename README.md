@@ -2,6 +2,8 @@
 
 Plataforma web para organizar campeonatos de **Dota 2** da comunidade **Tsurus Brusque**, cobrindo desde o cadastro de jogadores e times até o **Snake Draft ao vivo**, a **Fase de Grupos** e os **Playoffs**, com acompanhamento público em tempo real e controle administrativo completo.
 
+> 📖 **Vai usar o sistema (e não desenvolver)?** Leia o **[Guia de Uso](docs/guia/guia-de-uso.md)**: um manual com prints de tela explicando o que administradores, capitães, jogadores e visitantes podem fazer, passo a passo.
+
 ---
 
 ## Para que serve?

@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Crown,
+  Link2,
   Radio,
   Shield,
   Sparkles,
@@ -20,6 +21,12 @@ import {
   PlayerRolesBadges,
   formatPlayerSkillMeta,
 } from "@/features/draft/components/role-badge";
+import {
+  BotLobbyReadyBadge,
+  DotaMedalBadge,
+  SteamAvatar,
+} from "@/features/steam/components/steam-badges";
+import { SteamLinkCard } from "@/features/steam/components/steam-link-card";
 import { TournamentStatusBadge } from "@/features/tournament/components/tournament-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -125,20 +132,31 @@ export async function MemberPortalView() {
       {/* Cabeçalho do Usuário Logado */}
       <section className="rounded-xl border border-slate-800 bg-[#0e1522] p-5 space-y-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <UserRoleBadge role={user.role} />
-              <span className="font-mono text-xs text-slate-400">
-                @{user.username}
-              </span>
+          <div className="flex items-start gap-3">
+            {user.steamAvatarUrl ? (
+              <SteamAvatar
+                avatarUrl={user.steamAvatarUrl}
+                size="lg"
+                priority
+                alt={`Avatar Steam de ${user.displayName}`}
+              />
+            ) : null}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <UserRoleBadge role={user.role} />
+                <DotaMedalBadge rankTier={user.dotaRankTier} />
+                <span className="font-mono text-xs text-slate-400">
+                  @{user.username}
+                </span>
+              </div>
+              <h1 className="text-xl font-bold text-white sm:text-2xl">
+                Portal de {user.displayName}
+              </h1>
+              <p className="text-xs text-slate-400">
+                Acompanhe seu status no pool, time atual, colegas de elenco,
+                histórico de picks e confrontos dos campeonatos.
+              </p>
             </div>
-            <h1 className="text-xl font-bold text-white sm:text-2xl">
-              Portal de {user.displayName}
-            </h1>
-            <p className="text-xs text-slate-400">
-              Acompanhe seu status no pool, time atual, colegas de elenco,
-              histórico de picks e confrontos dos campeonatos.
-            </p>
           </div>
 
           {user.role === "ADMIN" ? (
@@ -149,6 +167,16 @@ export async function MemberPortalView() {
               >
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
                 Painel Admin
+              </Link>
+              <Link
+                href="/admin/players"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-amber-500/50 hover:text-amber-300 transition-colors"
+              >
+                <UserCheck
+                  className="h-3.5 w-3.5 text-amber-400"
+                  aria-hidden="true"
+                />
+                Gerenciar Jogadores
               </Link>
               <Link
                 href="/admin/users"
@@ -180,6 +208,17 @@ export async function MemberPortalView() {
           </div>
         ) : null}
       </section>
+
+      {/* Integração Steam */}
+      <SteamLinkCard
+        steamId64={user.steamId64}
+        steamAccountId32={user.steamAccountId32}
+        steamProfileUrl={user.steamProfileUrl}
+        steamPersonaName={user.steamPersonaName}
+        steamAvatarUrl={user.steamAvatarUrl}
+        dotaRankTier={user.dotaRankTier}
+        steamSyncedAt={user.steamSyncedAt}
+      />
 
       {/* Campeonatos */}
       {tournaments.length === 0 ? (
@@ -310,33 +349,63 @@ export async function MemberPortalView() {
                 <div className="grid gap-4 lg:grid-cols-2">
                   {/* Perfil no Pool / Jogador */}
                   <div className="rounded-xl border border-slate-800 bg-[#090e18] p-4 space-y-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                      <UserCheck
-                        className="h-3.5 w-3.5 text-emerald-400"
-                        aria-hidden="true"
-                      />
-                      Seu Perfil no Campeonato
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                        <UserCheck
+                          className="h-3.5 w-3.5 text-emerald-400"
+                          aria-hidden="true"
+                        />
+                        Seu Perfil no Campeonato
+                      </h3>
+                      <a
+                        href="#steam-link"
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20 hover:text-sky-200 transition-colors"
+                      >
+                        <Link2 className="h-3 w-3" aria-hidden="true" />
+                        Atualizar / Vincular Steam
+                      </a>
+                    </div>
 
                     {myPlayer ? (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="text-base font-bold text-white">
-                              {myPlayer.nickname}
-                            </p>
-                            <p className="text-xs text-slate-400 tabular-nums">
-                              {mySkillMeta ?? "MMR/Rank não informado"}
-                            </p>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {myPlayer.steamAvatarUrl ? (
+                              <SteamAvatar
+                                avatarUrl={myPlayer.steamAvatarUrl}
+                                size="sm"
+                                alt=""
+                              />
+                            ) : null}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="truncate text-base font-bold text-white">
+                                  {myPlayer.nickname}
+                                </p>
+                                <DotaMedalBadge
+                                  rankTier={myPlayer.dotaRankTier}
+                                  compact
+                                />
+                              </div>
+                              <p className="text-xs text-slate-400 tabular-nums">
+                                {mySkillMeta ?? "MMR/Rank não informado"}
+                              </p>
+                            </div>
                           </div>
 
-                          {myPlayer.isCaptain ? (
-                            <Badge variant="gold">Capitão</Badge>
-                          ) : myPlayer.status === "DRAFTED" ? (
-                            <Badge variant="sky">DRAFTED</Badge>
-                          ) : (
-                            <Badge variant="radiant">AVAILABLE</Badge>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <BotLobbyReadyBadge
+                              ready={Boolean(myPlayer.botLobbyReady)}
+                              compact
+                            />
+                            {myPlayer.isCaptain ? (
+                              <Badge variant="gold">Capitão</Badge>
+                            ) : myPlayer.status === "DRAFTED" ? (
+                              <Badge variant="sky">DRAFTED</Badge>
+                            ) : (
+                              <Badge variant="radiant">AVAILABLE</Badge>
+                            )}
+                          </div>
                         </div>
 
                         <div className="space-y-1">
@@ -345,12 +414,32 @@ export async function MemberPortalView() {
                           </span>
                           <PlayerRolesBadges roles={myPlayer.roles} />
                         </div>
+
+                        {myPlayer.steamAccountId32 !== null &&
+                        myPlayer.steamAccountId32 !== undefined ? (
+                          <p className="font-mono text-[11px] text-slate-400 tabular-nums">
+                            AccountID32: {myPlayer.steamAccountId32}
+                          </p>
+                        ) : null}
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        Sua conta não está vinculada a um jogador cadastrado
-                        neste campeonato.
-                      </p>
+                      <div className="space-y-2">
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Sua conta não está vinculada a um jogador cadastrado
+                          neste campeonato.
+                        </p>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          Vincule sua conta Steam na seção{" "}
+                          <a
+                            href="#steam-link"
+                            className="font-semibold text-sky-300 underline hover:text-sky-200"
+                          >
+                            Integração Steam
+                          </a>{" "}
+                          para associação automática caso o organizador já tenha
+                          cadastrado sua Steam no torneio.
+                        </p>
+                      </div>
                     )}
                   </div>
 
@@ -409,6 +498,13 @@ export async function MemberPortalView() {
                                   }
                                 >
                                   <div className="flex items-center gap-1.5 min-w-0">
+                                    {member.steamAvatarUrl ? (
+                                      <SteamAvatar
+                                        avatarUrl={member.steamAvatarUrl}
+                                        size="xs"
+                                        alt=""
+                                      />
+                                    ) : null}
                                     {member.isCaptain ? (
                                       <Crown
                                         className="h-3 w-3 shrink-0 text-amber-400"
@@ -424,10 +520,16 @@ export async function MemberPortalView() {
                                       </span>
                                     ) : null}
                                   </div>
-                                  <PlayerRolesBadges
-                                    roles={member.roles}
-                                    compact
-                                  />
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <DotaMedalBadge
+                                      rankTier={member.dotaRankTier}
+                                      compact
+                                    />
+                                    <PlayerRolesBadges
+                                      roles={member.roles}
+                                      compact
+                                    />
+                                  </div>
                                 </div>
                               );
                             })
