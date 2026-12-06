@@ -21,6 +21,7 @@ Adicionar na tabela `users` (e/ou `players`):
 ## Requisitos Funcionais
 
 1. **Normalização:** Converter entradas (`76561198...`, `steamcommunity.com/profiles/...`, `steamcommunity.com/id/...` via `ISteamUser/ResolveVanityURL`) para `SteamID64` e `AccountID` 32-bit (`steamid`).
+   - _Atualização — correção de resolução de vanity URL:_ a resolução de `/id/<vanity>` segue a cadeia definida na Spec 05b, seção 3.2 (`ISteamUser/ResolveVanityURL` quando houver `STEAM_WEB_API_KEY` -> Steam Community XML público `https://steamcommunity.com/id/<vanity>/?xml=1` -> OpenDota `/search` apenas em `UPSTREAM_UNAVAILABLE`), funcionando também sem key.
 2. **Coleta Oficial & Cache:**
    - Buscar perfil via Steam Web API (`GetPlayerSummaries`) quando `STEAM_WEB_API_KEY` estiver configurada.
    - Buscar medalha (`rank_tier`) e fallback de nome/avatar via OpenDota API (`GET https://api.opendota.com/api/players/{accountId}`) com timeout de 5s.
