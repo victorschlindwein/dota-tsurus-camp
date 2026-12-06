@@ -10,8 +10,14 @@ import {
   RefreshCw,
   Unlink,
 } from "lucide-react";
-import { parseSteamIdentifier } from "@/features/steam/steam-utils";
 import {
+  buildCanonicalSteamProfileUrl,
+  isPlayerReadyForBotLobby,
+  parseSteamIdentifier,
+  trySteamId64ToAccountId,
+} from "@/features/steam/steam-utils";
+import {
+  BotLobbyReadyBadge,
   DotaMedalBadge,
   SteamAvatar,
 } from "@/features/steam/components/steam-badges";
@@ -20,6 +26,8 @@ import { cn } from "@/lib/utils";
 
 export interface SteamLinkCardProps {
   steamId64: string | null;
+  steamAccountId32: number | null;
+  steamProfileUrl: string | null;
   steamPersonaName: string | null;
   steamAvatarUrl: string | null;
   dotaRankTier: number | null;
@@ -29,7 +37,16 @@ export interface SteamLinkCardProps {
 interface SteamProfileApiResponse {
   ok?: boolean;
   cached?: boolean;
+  syncedPlayerIds?: string[];
   error?: string;
+}
+
+function formatSyncedPlayersSuffix(syncedPlayerIds?: string[]): string {
+  const count = Array.isArray(syncedPlayerIds) ? syncedPlayerIds.length : 0;
+  if (count <= 0) return "";
+  return count === 1
+    ? " 1 inscrição em campeonato foi sincronizada automaticamente."
+    : ` ${count} inscrições em campeonatos foram sincronizadas automaticamente.`;
 }
 
 function formatSyncTimestamp(timestampMs: number): string {
@@ -41,6 +58,8 @@ function formatSyncTimestamp(timestampMs: number): string {
 
 export function SteamLinkCard({
   steamId64,
+  steamAccountId32,
+  steamProfileUrl,
   steamPersonaName,
   steamAvatarUrl,
   dotaRankTier,
@@ -66,6 +85,15 @@ export function SteamLinkCard({
   } | null>(null);
 
   const isLinked = Boolean(steamId64);
+  const resolvedAccountId32 =
+    steamAccountId32 ?? (steamId64 ? trySteamId64ToAccountId(steamId64) : null);
+  const resolvedProfileUrl =
+    steamProfileUrl ??
+    (steamId64 ? buildCanonicalSteamProfileUrl(steamId64) : null);
+  const botLobbyReady = isPlayerReadyForBotLobby({
+    steamId64,
+    steamAccountId32: resolvedAccountId32,
+  });
   const isBusy = activeAction !== null || isRefreshingRouter;
 
   const handleLinkSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -106,11 +134,12 @@ export function SteamLinkCard({
       }
 
       setIdentifier("");
+      const baseText = isLinked
+        ? "Conta Steam alterada e sincronizada com sucesso."
+        : "Conta Steam vinculada e sincronizada com sucesso.";
       setFeedback({
         type: "ok",
-        text: isLinked
-          ? "Conta Steam alterada e sincronizada com sucesso."
-          : "Conta Steam vinculada e sincronizada com sucesso.",
+        text: `${baseText}${formatSyncedPlayersSuffix(data.syncedPlayerIds)}`,
       });
       startRouterTransition(() => {
         router.refresh();
@@ -152,7 +181,7 @@ export function SteamLinkCard({
 
       setFeedback({
         type: "ok",
-        text: "Avatar, nickname e medalha Dota 2 atualizados.",
+        text: `Avatar, nickname e medalha Dota 2 atualizados.${formatSyncedPlayersSuffix(data.syncedPlayerIds)}`,
       });
       startRouterTransition(() => {
         router.refresh();
@@ -213,21 +242,26 @@ export function SteamLinkCard({
 
   return (
     <section
+      id="steam-link"
       aria-labelledby={headingId}
-      className="rounded-xl border border-slate-800 bg-[#0e1522] p-5 space-y-4"
+      className="scroll-mt-20 rounded-xl border border-slate-800 bg-[#0e1522] p-5 space-y-4"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <h2
-            id={headingId}
-            className="text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2"
-          >
-            <Link2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
-            Integração Steam &amp; Medalha Dota 2
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2
+              id={headingId}
+              className="text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2"
+            >
+              <Link2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
+              Integração Steam &amp; Medalha Dota 2
+            </h2>
+            <BotLobbyReadyBadge ready={botLobbyReady} />
+          </div>
           <p className="text-xs text-slate-400">
             Vincule seu SteamID64, AccountID ou URL do perfil para exibir seu
-            avatar oficial e medalha ranqueada nas planilhas e elencos.
+            avatar oficial, medalha ranqueada e habilitar convites automáticos
+            de Lobby Bot nos campeonatos.
           </p>
         </div>
 
@@ -278,11 +312,17 @@ export function SteamLinkCard({
                   {steamPersonaName ?? "Perfil Steam vinculado"}
                 </span>
                 <DotaMedalBadge rankTier={dotaRankTier} />
+                <BotLobbyReadyBadge ready={botLobbyReady} compact />
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
                 <span className="font-mono tabular-nums">
                   SteamID64: {steamId64}
                 </span>
+                {resolvedAccountId32 !== null ? (
+                  <span className="font-mono tabular-nums">
+                    AccountID32: {resolvedAccountId32}
+                  </span>
+                ) : null}
                 {steamSyncedAt !== null ? (
                   <span>
                     Sincronizado em{" "}
@@ -298,15 +338,17 @@ export function SteamLinkCard({
             </div>
           </div>
 
-          <a
-            href={`https://steamcommunity.com/profiles/${steamId64}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-slate-700 bg-[#0e1522] px-3 py-1.5 text-xs font-medium text-sky-300 hover:border-sky-400/50 hover:text-sky-200 transition-colors sm:self-auto"
-          >
-            <span>Abrir na Steam</span>
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
+          {resolvedProfileUrl ? (
+            <a
+              href={resolvedProfileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-slate-700 bg-[#0e1522] px-3 py-1.5 text-xs font-medium text-sky-300 hover:border-sky-400/50 hover:text-sky-200 transition-colors sm:self-auto"
+            >
+              <span>Abrir na Steam</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          ) : null}
         </div>
       ) : null}
 
@@ -355,7 +397,7 @@ export function SteamLinkCard({
                   setFieldError(parsed.error);
                 }
               }}
-              aria-invalid={fieldError ? "true" : undefined}
+              aria-invalid={fieldError ? "true" : "false"}
               aria-describedby={describedBy}
               autoComplete="off"
               autoCorrect="off"

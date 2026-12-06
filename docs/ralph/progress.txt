@@ -12,3 +12,6 @@
 [SPEC08-01] Tabelas draft_simulations e draft_simulation_picks, migration 0003 aplicada no Neon, feature src/features/mock-draft (validação Snake Draft, trava pré-draft e ranking por acertos de time com desempate createdAt ASC), rotas GET/POST /api/tournaments/[slug]/mock-draft e ranking e testes unitários (65/65)
 
 [SPEC08-02] MockDraftBoardClient (simulador interativo Snake Draft, destaque de acertos pós-início, filtro/busca no pool), MockDraftLeaderboard, páginas /t/[slug]/mock-draft e redirect /tournaments/[slug]/mock-draft, aba Mock Draft e atualização SSE; build e validação Chrome DevTools OK
+
+[SPEC05B-01] Migration Drizzle 0005 aplicada em users e players (steamId64, steamAccountId32 bigint, steamProfileUrl, etc.), resolução universal com fallback OpenDota /search, vinculação cruzada user<->player, endpoints /api/profile/steam e /api/admin/players/[playerId](/steam) com RBAC, integração em roster-actions/user-admin-service e 98/98 testes unitários
+[SPEC05B-02] UI do Jogador (SiteHeader com atalho Vincular Steam, SteamLinkCard com SteamID64/AccountID32/BotLobbyReadyBadge, MemberPortalView), página global /admin/players (AdminPlayersManager + filtros e sync inline), integração no RosterManagerClient e 105/105 testes unitários

@@ -63,6 +63,18 @@
       "spec": "docs/specs/08-simulador-draft-ranking.md",
       "title": "Tela interativa /tournaments/[slug]/mock-draft e visualização do Ranking de Simulações",
       "passes": true
+    },
+    {
+      "id": "SPEC05B-01",
+      "spec": "docs/specs/05b-steam-player-admin-sync.md",
+      "title": "Schema, migration Drizzle, serviço de resolução SteamID64/32 e APIs Admin + Jogador",
+      "passes": true
+    },
+    {
+      "id": "SPEC05B-02",
+      "spec": "docs/specs/05b-steam-player-admin-sync.md",
+      "title": "UI visível do Jogador no header/perfil/inscrição, UI do Admin em /admin/players e testes",
+      "passes": true
     }
   ]
 }

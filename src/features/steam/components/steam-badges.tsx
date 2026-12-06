@@ -1,4 +1,4 @@
-import { Award, User } from "lucide-react";
+import { Award, CheckCircle2, Clock, User } from "lucide-react";
 import { formatDotaRankTier } from "@/features/steam/steam-utils";
 import { cn } from "@/lib/utils";
 
@@ -113,6 +113,59 @@ export function DotaMedalBadge({
         aria-hidden="true"
       />
       <span>{formatted.label}</span>
+    </span>
+  );
+}
+
+export interface BotLobbyReadyBadgeProps {
+  ready?: boolean | null;
+  compact?: boolean;
+  className?: string;
+}
+
+export function BotLobbyReadyBadge({
+  ready = false,
+  compact = false,
+  className,
+}: BotLobbyReadyBadgeProps) {
+  const isReady = Boolean(ready);
+
+  return (
+    <span
+      title={
+        isReady
+          ? "SteamID64 e AccountID32 validados para convites automáticos de Lobby Bot"
+          : "Vincule uma conta Steam válida para liberar convites automáticos de Lobby Bot"
+      }
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border font-semibold whitespace-nowrap",
+        compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]",
+        isReady
+          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
+          : "border-amber-500/40 bg-amber-500/10 text-amber-300",
+        className,
+      )}
+    >
+      {isReady ? (
+        <CheckCircle2
+          className={
+            compact
+              ? "h-2.5 w-2.5 shrink-0 text-emerald-400"
+              : "h-3 w-3 shrink-0 text-emerald-400"
+          }
+          aria-hidden="true"
+        />
+      ) : (
+        <Clock
+          className={
+            compact
+              ? "h-2.5 w-2.5 shrink-0 text-amber-400"
+              : "h-3 w-3 shrink-0 text-amber-400"
+          }
+          aria-hidden="true"
+        />
+      )}
+      <span>{isReady ? "Pronto para Lobby Bot" : "Steam pendente"}</span>
     </span>
   );
 }

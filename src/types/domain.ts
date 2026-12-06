@@ -41,9 +41,54 @@ export interface PlayerDTO {
   isCaptain: boolean;
   draftSlot: number | null;
   steamId64?: string | null;
+  steamAccountId32?: number | null;
+  steamProfileUrl?: string | null;
   steamPersonaName?: string | null;
   steamAvatarUrl?: string | null;
   dotaRankTier?: number | null;
+  steamSyncedAt?: number | null;
+  botLobbyReady?: boolean;
+}
+
+export interface SteamSyncProfileDTO {
+  steamId64: string;
+  steamAccountId32: number;
+  steamProfileUrl: string;
+  steamPersonaName: string | null;
+  steamAvatarUrl: string | null;
+  dotaRankTier: number | null;
+  steamSyncedAt: number | null;
+  botLobbyReady: boolean;
+}
+
+export interface AdminPlayerDTO {
+  id: string;
+  tournamentId: string;
+  tournamentSlug: string;
+  tournamentName: string;
+  tournamentStatus: TournamentStatus;
+  userId: string | null;
+  linkedUsername: string | null;
+  linkedDisplayName: string | null;
+  nickname: string;
+  mmr: number | null;
+  rankLabel: string | null;
+  roles: PlayerRole[];
+  status: PlayerStatus;
+  teamId: string | null;
+  teamName: string | null;
+  teamTag: string | null;
+  isCaptain: boolean;
+  draftSlot: number | null;
+  steamId64: string | null;
+  steamAccountId32: number | null;
+  steamProfileUrl: string | null;
+  steamPersonaName: string | null;
+  steamAvatarUrl: string | null;
+  dotaRankTier: number | null;
+  steamSyncedAt: number | null;
+  botLobbyReady: boolean;
+  createdAt: number;
 }
 
 export interface TeamDTO {

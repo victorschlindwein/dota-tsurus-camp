@@ -29,6 +29,7 @@ import {
   formatPlayerSkillMeta,
 } from "@/features/draft/components/role-badge";
 import {
+  BotLobbyReadyBadge,
   DotaMedalBadge,
   SteamAvatar,
 } from "@/features/steam/components/steam-badges";
@@ -98,6 +99,7 @@ export function RosterManagerClient({
   const [roles, setRoles] = useState<PlayerRole[]>(["POS_1"]);
   const [mmr, setMmr] = useState("");
   const [rankLabel, setRankLabel] = useState("");
+  const [steamIdentifier, setSteamIdentifier] = useState("");
 
   // Edição inline de jogador
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
@@ -105,6 +107,8 @@ export function RosterManagerClient({
   const [editRoles, setEditRoles] = useState<PlayerRole[]>(["POS_1"]);
   const [editMmr, setEditMmr] = useState("");
   const [editRankLabel, setEditRankLabel] = useState("");
+  const [editSteamIdentifier, setEditSteamIdentifier] = useState("");
+  const [editClearSteam, setEditClearSteam] = useState(false);
 
   // Novo time
   const [teamName, setTeamName] = useState("");
@@ -167,12 +171,14 @@ export function RosterManagerClient({
     }
     setFeedback(null);
     startTransition(async () => {
+      const trimmedSteam = steamIdentifier.trim();
       const res = await createPlayerAction({
         tournamentId,
         nickname,
         roles,
         mmr: mmr.trim() === "" ? null : Number(mmr),
         rankLabel: rankLabel.trim() === "" ? null : rankLabel.trim(),
+        steamIdentifier: trimmedSteam === "" ? null : trimmedSteam,
       });
       if (!res.ok) {
         setFeedback({ type: "error", text: res.error });
@@ -182,6 +188,7 @@ export function RosterManagerClient({
       setRoles(["POS_1"]);
       setMmr("");
       setRankLabel("");
+      setSteamIdentifier("");
       setFeedback({ type: "ok", text: "Jogador cadastrado com sucesso." });
     });
   };
@@ -192,6 +199,8 @@ export function RosterManagerClient({
     setEditRoles(normalizePlayerRoles(p.roles));
     setEditMmr(p.mmr !== null ? String(p.mmr) : "");
     setEditRankLabel(p.rankLabel ?? "");
+    setEditSteamIdentifier("");
+    setEditClearSteam(false);
   };
 
   const handleSavePlayer = (playerId: string) => {
@@ -201,6 +210,7 @@ export function RosterManagerClient({
     }
     setFeedback(null);
     startTransition(async () => {
+      const trimmedSteam = editSteamIdentifier.trim();
       const res = await updatePlayerAction({
         tournamentId,
         playerId,
@@ -208,12 +218,19 @@ export function RosterManagerClient({
         roles: editRoles,
         mmr: editMmr.trim() === "" ? null : Number(editMmr),
         rankLabel: editRankLabel.trim() === "" ? null : editRankLabel.trim(),
+        ...(editClearSteam
+          ? { clearSteam: true }
+          : trimmedSteam.length > 0
+            ? { steamIdentifier: trimmedSteam }
+            : {}),
       });
       if (!res.ok) {
         setFeedback({ type: "error", text: res.error });
         return;
       }
       setEditingPlayerId(null);
+      setEditSteamIdentifier("");
+      setEditClearSteam(false);
       setFeedback({ type: "ok", text: "Jogador atualizado." });
     });
   };
@@ -537,6 +554,29 @@ export function RosterManagerClient({
                   className="h-9 w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 text-sm text-white disabled:opacity-50"
                 />
               </div>
+            </div>
+
+            <div className="sm:col-span-2 space-y-1">
+              <label
+                className="text-xs text-slate-300"
+                htmlFor="new-player-steam"
+              >
+                Steam (ID64, AccountID32 ou URL) — opcional
+              </label>
+              <input
+                id="new-player-steam"
+                name="steamIdentifier"
+                type="text"
+                maxLength={300}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={!canAddPlayers}
+                value={steamIdentifier}
+                onChange={(e) => setSteamIdentifier(e.target.value)}
+                placeholder="Ex.: 76561198012345678, 52079950 ou steamcommunity.com/id/..."
+                className="h-9 w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 text-sm text-white placeholder:text-slate-500 disabled:opacity-50"
+              />
             </div>
 
             <fieldset
@@ -904,7 +944,10 @@ export function RosterManagerClient({
 
       {/* Lista de Jogadores */}
       <section className="rounded-xl border border-slate-800 bg-[#0e1522] p-5 space-y-4">
-        <h3 className="text-base font-bold text-white">
+        <h3
+          id="roster-all-players-heading"
+          className="text-base font-bold text-white"
+        >
           Todos os Jogadores ({allPlayers.length})
         </h3>
 
@@ -927,13 +970,19 @@ export function RosterManagerClient({
                 Nenhum jogador encontrado com os filtros atuais.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="roster-all-players-heading"
+                className="overflow-x-auto"
+              >
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-slate-800 uppercase tracking-wider text-slate-400">
                       <th className="py-2 pr-3">Nickname</th>
                       <th className="py-2 px-3">Posição</th>
                       <th className="py-2 px-3">MMR / Rank</th>
+                      <th className="py-2 px-3">Steam / Bot Lobby</th>
                       <th className="py-2 px-3">Status</th>
                       <th className="py-2 pl-3 text-right">Ações</th>
                     </tr>
@@ -951,6 +1000,7 @@ export function RosterManagerClient({
                             {isEditing ? (
                               <input
                                 type="text"
+                                aria-label={`Nickname de ${player.nickname}`}
                                 value={editNickname}
                                 onChange={(e) =>
                                   setEditNickname(e.target.value)
@@ -1042,6 +1092,7 @@ export function RosterManagerClient({
                               <div className="flex gap-1">
                                 <input
                                   type="number"
+                                  aria-label={`MMR de ${player.nickname}`}
                                   value={editMmr}
                                   onChange={(e) => setEditMmr(e.target.value)}
                                   placeholder="MMR"
@@ -1049,6 +1100,7 @@ export function RosterManagerClient({
                                 />
                                 <input
                                   type="text"
+                                  aria-label={`Rank de ${player.nickname}`}
                                   value={editRankLabel}
                                   onChange={(e) =>
                                     setEditRankLabel(e.target.value)
@@ -1075,6 +1127,56 @@ export function RosterManagerClient({
                                   </span>
                                 ) : !player.dotaRankTier ? (
                                   <span className="text-slate-500">—</span>
+                                ) : null}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-3">
+                            {isEditing ? (
+                              <div className="space-y-1.5 min-w-48">
+                                <input
+                                  type="text"
+                                  aria-label={`Steam de ${player.nickname}`}
+                                  autoCorrect="off"
+                                  autoCapitalize="none"
+                                  spellCheck={false}
+                                  disabled={editClearSteam}
+                                  value={editSteamIdentifier}
+                                  onChange={(e) =>
+                                    setEditSteamIdentifier(e.target.value)
+                                  }
+                                  placeholder={
+                                    player.steamId64
+                                      ? "Novo ID64, ID32 ou URL..."
+                                      : "ID64, AccountID32 ou URL..."
+                                  }
+                                  className="h-7 w-full rounded border border-slate-700 bg-[#090d16] px-2 text-xs text-white placeholder:text-slate-500 disabled:opacity-50"
+                                />
+                                {player.steamId64 ? (
+                                  <label className="inline-flex items-center gap-1.5 text-[11px] text-rose-300 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={editClearSteam}
+                                      onChange={(e) =>
+                                        setEditClearSteam(e.target.checked)
+                                      }
+                                      className="h-3.5 w-3.5 accent-rose-500"
+                                    />
+                                    <span>Limpar Steam</span>
+                                  </label>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <BotLobbyReadyBadge
+                                  ready={Boolean(player.botLobbyReady)}
+                                  compact
+                                />
+                                {player.steamAccountId32 !== null &&
+                                player.steamAccountId32 !== undefined ? (
+                                  <p className="font-mono text-[11px] text-slate-400 tabular-nums">
+                                    ID32: {player.steamAccountId32}
+                                  </p>
                                 ) : null}
                               </div>
                             )}

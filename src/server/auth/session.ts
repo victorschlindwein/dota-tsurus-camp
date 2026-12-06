@@ -2,6 +2,10 @@ import "server-only";
 import crypto from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import { cookies } from "next/headers";
+import {
+  buildCanonicalSteamProfileUrl,
+  trySteamId64ToAccountId,
+} from "@/features/steam/steam-utils";
 import { db } from "@/server/db/client";
 import { sessions, teams, users } from "@/server/db/schema";
 import type { UserRole } from "@/types/domain";
@@ -19,6 +23,8 @@ export interface AuthSession {
   isActive: boolean;
   mustChangePassword: boolean;
   steamId64: string | null;
+  steamAccountId32: number | null;
+  steamProfileUrl: string | null;
   steamPersonaName: string | null;
   steamAvatarUrl: string | null;
   dotaRankTier: number | null;
@@ -113,6 +119,8 @@ export async function getCurrentSession(): Promise<AuthSession | null> {
       isActive: users.isActive,
       mustChangePassword: users.mustChangePassword,
       steamId64: users.steamId64,
+      steamAccountId32: users.steamAccountId32,
+      steamProfileUrl: users.steamProfileUrl,
       steamPersonaName: users.steamPersonaName,
       steamAvatarUrl: users.steamAvatarUrl,
       dotaRankTier: users.dotaRankTier,
@@ -133,6 +141,14 @@ export async function getCurrentSession(): Promise<AuthSession | null> {
     return null;
   }
 
+  const steamId64 = row.steamId64 ?? null;
+  const steamAccountId32 =
+    row.steamAccountId32 ??
+    (steamId64 ? trySteamId64ToAccountId(steamId64) : null);
+  const steamProfileUrl =
+    row.steamProfileUrl ??
+    (steamId64 ? buildCanonicalSteamProfileUrl(steamId64) : null);
+
   return {
     sessionId: row.sessionId,
     userId: row.userId,
@@ -141,7 +157,9 @@ export async function getCurrentSession(): Promise<AuthSession | null> {
     role: row.role,
     isActive: row.isActive,
     mustChangePassword: row.mustChangePassword,
-    steamId64: row.steamId64 ?? null,
+    steamId64,
+    steamAccountId32,
+    steamProfileUrl,
     steamPersonaName: row.steamPersonaName ?? null,
     steamAvatarUrl: row.steamAvatarUrl ?? null,
     dotaRankTier: row.dotaRankTier ?? null,
