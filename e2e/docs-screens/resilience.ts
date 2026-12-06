@@ -57,6 +57,17 @@ export class Tab {
     }
   }
 
+  /**
+   * Estaciona a aba em about:blank para liberar memória. Se o renderer cair
+   * aqui, tudo bem: a aba fica marcada e é reaberta no próximo uso resiliente.
+   */
+  async park(): Promise<void> {
+    await this.page.goto("about:blank").catch((e: unknown) => {
+      if (!isRendererCrash(e)) throw e;
+      this.crashed = true;
+    });
+  }
+
   async close(): Promise<void> {
     await this.page.close().catch(() => undefined);
   }

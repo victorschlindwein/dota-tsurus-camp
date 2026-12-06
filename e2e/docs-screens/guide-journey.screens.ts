@@ -432,7 +432,7 @@ test.describe("Guia de Uso — jornada de prints", () => {
         await expect(page.getByText("Tempo Real (SSE)")).toBeVisible();
       });
       await m1.close();
-      await visitorTab.page.goto("about:blank");
+      await visitorTab.park();
 
       await shoot(adminTab, "11-admin-campeonatos", (page) =>
         page.goto("/admin").then(() => undefined),
@@ -565,7 +565,7 @@ test.describe("Guia de Uso — jornada de prints", () => {
 
     await test.step("B: pick #10 pelo capitão e prints do draft ao vivo", async () => {
       // Admin fora da tela durante o pick: menos renderers vivos ao mesmo tempo.
-      await adminTab.page.goto("about:blank");
+      await adminTab.park();
       const capC = await accountTab("cap_c");
       const nick = DEMO_POOL_IN_DRAFT_ORDER[CAPTAIN_CLICK_PICK - 1]!.nickname;
 
@@ -622,7 +622,7 @@ test.describe("Guia de Uso — jornada de prints", () => {
           guard: guardPick11,
         });
       });
-      await visitorTab.page.goto("about:blank");
+      await visitorTab.park();
 
       await shoot(
         capC,
@@ -857,7 +857,7 @@ test.describe("Guia de Uso — jornada de prints", () => {
           page.getByText(`${TOTAL_PICKS} / ${TOTAL_PICKS} picks oficiais`),
         ).toBeVisible();
       });
-      await visitorTab.page.goto("about:blank");
+      await visitorTab.park();
 
       const m1 = await accountTab("m1");
       await shoot(m1, "07-portal-jogador", async (page) => {
@@ -1012,8 +1012,8 @@ test.describe("Guia de Uso — jornada de prints", () => {
       );
 
       await shoot(visitorTab, "23-campeao", async (page) => {
-        if (!page.url().endsWith("/bracket"))
-          await page.goto(`/t/${slug}/bracket`);
+        // Recarrega: o selo de status do cabeçalho vem do SSR.
+        await page.goto(`/t/${slug}/bracket`);
         await expect(page.getByText("Campeão do Torneio")).toBeVisible();
       });
     });

@@ -83,9 +83,9 @@ export async function capture(
   } else {
     const target = page.getByText(frame.scrollTo, { exact: false }).first();
     await target.scrollIntoViewIfNeeded();
-    // Deixa o alvo no topo do viewport, com uma pequena margem.
+    // Deixa o alvo no topo do viewport, abaixo do cabeçalho fixo (56px).
     await target.evaluate((el) => {
-      const top = el.getBoundingClientRect().top + window.scrollY - 24;
+      const top = el.getBoundingClientRect().top + window.scrollY - 80;
       window.scrollTo(0, Math.max(0, top));
     });
   }
