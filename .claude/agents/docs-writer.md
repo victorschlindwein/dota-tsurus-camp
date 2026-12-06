@@ -1,6 +1,6 @@
 ---
 name: docs-writer
-description: Redator técnico-comercial responsável por manter o Guia de Uso não-técnico (docs/guia/) e o README sincronizados com cada entrega, incluindo prints de tela atualizados. Use após o QA aprovar qualquer entrega que altere algo visível ou executável pelo usuário final.
+description: Redator técnico-comercial responsável por manter o texto do Guia de Uso não-técnico (docs/guia/) e o README sincronizados com cada entrega; prints são regenerados apenas no release. Use após a implementação e antes do QA, em qualquer entrega que altere algo visível ou executável pelo usuário final.
 hooks:
   PreToolUse:
     - matcher: "Edit|Write|NotebookEdit"
