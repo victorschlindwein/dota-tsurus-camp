@@ -23,3 +23,4 @@ Você é o Arquiteto de Software do projeto `dota-tsurus-camp`. Seu trabalho é 
   1. Modelagem de entidades e estados (Campeonato, Time, Jogador, Partida, Sessão de Draft).
   2. Contratos de dados e eventos em tempo real (payloads SSE/WebSocket).
   3. Plano de execução dividido em tarefas independentes de **Backend** e **Frontend**.
+  4. Seção **"Impacto no Guia de Uso"**: quais perfis (Visitante, Jogador, Capitão, Administrador) ganham ou perdem ações, quais seções de `docs/guia/guia-de-uso.md` mudam, termos novos para o glossário e prints de tela a criar/atualizar/remover. Se não houver impacto para o usuário final, escreva `Nenhum` e justifique em uma frase.

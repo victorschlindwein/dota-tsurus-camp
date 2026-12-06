@@ -15,14 +15,18 @@ Para toda nova feature ou mudança estrutural, siga rigorosamente estas etapas:
 1. **Especificação (`architect`):** Acione o subagente `architect` para analisar os requisitos e gerar ou atualizar um documento técnico em `docs/specs/`. Pare e aguarde a aprovação do usuário antes de iniciar a implementação.
 2. **Planejamento de Tarefas:** Após a aprovação da spec, divida o trabalho em tarefas isoladas por camada (Backend/Tempo Real vs. Frontend/UI) para evitar conflitos de edição simultânea.
 3. **Execução Delegada (`backend-engineer` e `frontend-engineer`):** Delegue cada tarefa ao subagente especialista correspondente, exigindo que ele leia suas respectivas skills em `.claude/skills/` antes de escrever código.
-4. **Auditoria e QA (`qa-reviewer`):** Antes de encerrar a entrega, acione o subagente `qa-reviewer` para rodar `npm run lint`, `npm run build` e validar a aplicação rodando via MCP `chrome-devtools`.
+4. **Documentação de Uso (`docs-writer`):** Com a implementação pronta, acione o subagente `docs-writer` para atualizar o Guia de Uso (`docs/guia/guia-de-uso.md`) e seus prints conforme a seção "Impacto no Guia de Uso" da spec. Pule esta etapa apenas se a spec declarar impacto `Nenhum`.
+5. **Auditoria e QA (`qa-reviewer`):** Antes de encerrar a entrega, acione o subagente `qa-reviewer` para rodar `npm run lint`, `npm run build`, validar a aplicação rodando via MCP `chrome-devtools` e confirmar que o Guia de Uso acompanha a entrega.
+
+Correções de bug (fora deste fluxo de spec) que alterem algo visível ou executável pelo usuário final também passam pelas etapas 4 e 5.
 
 ### Subagentes Disponíveis (`.claude/agents/`)
 
 - `architect`: Arquitetura de sistema, modelagem de dados e especificações em `docs/specs/`.
 - `backend-engineer`: APIs, Server Actions, estado do draft, timers e broadcast em tempo real.
 - `frontend-engineer`: Páginas, componentes React, dashboard administrativo e tela pública estilo planilha ao vivo.
-- `qa-reviewer`: Revisão de código, build, lint e testes end-to-end no navegador.
+- `docs-writer`: Guia de Uso não-técnico (`docs/guia/`) e `README.md`, com prints de tela atualizados.
+- `qa-reviewer`: Revisão de código, build, lint, testes end-to-end no navegador e verificação do Guia de Uso.
 
 ### Skills do Projeto (`.claude/skills/`)
 
@@ -32,6 +36,7 @@ Para toda nova feature ou mudança estrutural, siga rigorosamente estas etapas:
 - `vercel-react-best-practices`: Performance em React/Next.js.
 - `modern-web-guidance`: Boas práticas modernas de HTML/CSS/JS no cliente.
 - `faster-chrome-devtools-skill`: Automação e inspeção do Chrome via CDP.
+- `user-guide`: Tom, estrutura e prints do Guia de Uso para usuários não-técnicos.
 
 ### Fronteiras dos Subagentes (hook)
 
@@ -60,3 +65,4 @@ Nenhuma tarefa é considerada concluída sem que o agente responsável execute e
 1. `npm run lint` sem erros ou warnings bloqueantes.
 2. `npm run build` concluído com sucesso (verificando tipagem TypeScript).
 3. Para alterações de interface, validação visual e ausência de erros de console via MCP `chrome-devtools`.
+4. Para alterações visíveis ao usuário final, Guia de Uso (`docs/guia/guia-de-uso.md`) atualizado, com prints correspondentes.
