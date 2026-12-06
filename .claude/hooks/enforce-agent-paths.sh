@@ -38,8 +38,9 @@ case "$agent" in
       src/app/api/* | src/server/* | src/actions/* | src/lib/* | src/types/*) exit 0 ;;
       src/features/*/*) exit 0 ;;
       src/instrumentation.ts | drizzle/* | drizzle.config.ts) exit 0 ;;
+      e2e/* | playwright*.config.ts) exit 0 ;;
     esac
-    deny "Permitido: src/app/api, src/server, src/actions, src/lib, src/types, src/features/* (exceto components/ e hooks/), src/instrumentation.ts, drizzle/ e drizzle.config.ts."
+    deny "Permitido: src/app/api, src/server, src/actions, src/lib, src/types, src/features/* (exceto components/ e hooks/), src/instrumentation.ts, drizzle/, drizzle.config.ts, e2e/ e playwright*.config.ts."
     ;;
 
   frontend-engineer)
