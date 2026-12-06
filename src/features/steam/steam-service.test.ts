@@ -371,9 +371,16 @@ describe("resolveAndFetchSteamProfile", () => {
     });
   });
 
-  it("falls back to OpenDota /search for /id/ vanity URL when STEAM_WEB_API_KEY is absent", async () => {
+  it("falls back to OpenDota /search without STEAM_WEB_API_KEY when Steam Community XML is unavailable", async () => {
+    const requestedUrls: string[] = [];
     const fetchMock: typeof fetch = async (input) => {
       const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes("steamcommunity.com/id/DendiBoss/?xml=1")) {
+        return new Response("<html>Too Many Requests</html>", {
+          status: 429,
+        });
+      }
       if (url.includes("api.opendota.com/api/search?q=DendiBoss")) {
         return new Response(
           JSON.stringify([
@@ -415,12 +422,162 @@ describe("resolveAndFetchSteamProfile", () => {
       steamAvatarUrl: "https://avatars.steamstatic.com/dendi.jpg",
       dotaRankTier: 72,
     });
+    assert.equal(requestedUrls[0]?.includes("?xml=1"), true);
+    assert.equal(
+      requestedUrls.some((url) => url.includes("api.opendota.com/api/search")),
+      true,
+    );
   });
 
-  it("falls back to OpenDota /search when Steam ResolveVanityURL fails with UPSTREAM_UNAVAILABLE", async () => {
+  it("resolves /id/ vanity via Steam Community XML when STEAM_WEB_API_KEY is absent", async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+      if (url === "https://steamcommunity.com/id/dizzysch/?xml=1") {
+        return new Response(
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><profile>\n\t<steamID64>76561198018300973</steamID64>\n\t<steamID><![CDATA[Dizzy]]></steamID>\n</profile>',
+          { status: 200 },
+        );
+      }
+      if (url.includes("api.opendota.com/api/players/58035245")) {
+        return new Response(
+          JSON.stringify({
+            rank_tier: 45,
+            profile: { account_id: 58035245, personaname: "Dizzy" },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const result = await resolveAndFetchSteamProfile(
+      "https://steamcommunity.com/id/dizzysch",
+      { fetchImpl: fetchMock, steamApiKey: undefined },
+    );
+
+    assert.equal(result.steamId64, "76561198018300973");
+    assert.equal(result.steamAccountId32, 58035245);
+    assert.equal(result.steamPersonaName, "Dizzy");
+    assert.equal(result.dotaRankTier, 45);
+    assert.equal(
+      requestedUrls.some((url) => url.includes("api.opendota.com/api/search")),
+      false,
+    );
+  });
+
+  it("throws VANITY_NOT_FOUND from Steam Community XML without calling OpenDota /search", async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes("?xml=1")) {
+        return new Response(
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><response><error><![CDATA[The specified profile could not be found.]]></error></response>',
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify([{ account_id: 999, personaname: "Ghost" }]),
+        { status: 200 },
+      );
+    };
+
+    await assert.rejects(
+      () =>
+        resolveAndFetchSteamProfile("https://steamcommunity.com/id/Ghost", {
+          fetchImpl: fetchMock,
+          steamApiKey: undefined,
+        }),
+      (error: unknown) =>
+        error instanceof SteamServiceError && error.code === "VANITY_NOT_FOUND",
+    );
+    assert.deepEqual(requestedUrls, [
+      "https://steamcommunity.com/id/Ghost/?xml=1",
+    ]);
+  });
+
+  it("falls back to Steam Community XML when ResolveVanityURL is unavailable (with key)", async () => {
+    const requestedUrls: string[] = [];
+    const fetchMock: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes("ResolveVanityURL")) {
+        throw new Error("network down");
+      }
+      if (url.includes("steamcommunity.com/id/DendiBoss/?xml=1")) {
+        return new Response(
+          "<profile><steamID64>76561198047011640</steamID64></profile>",
+          { status: 200 },
+        );
+      }
+      if (url.includes("api.opendota.com/api/players/86745912")) {
+        return new Response(
+          JSON.stringify({
+            rank_tier: 61,
+            profile: { account_id: 86745912, personaname: "Dendi" },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("Service Unavailable", { status: 503 });
+    };
+
+    const result = await resolveAndFetchSteamProfile(
+      "https://steamcommunity.com/id/DendiBoss",
+      { fetchImpl: fetchMock, steamApiKey: "test-key" },
+    );
+
+    assert.equal(result.steamId64, "76561198047011640");
+    assert.equal(result.steamAccountId32, 86745912);
+    assert.equal(result.dotaRankTier, 61);
+    assert.equal(
+      requestedUrls.some((url) => url.includes("api.opendota.com/api/search")),
+      false,
+    );
+  });
+
+  it("treats Steam Community XML without steamID64 (e.g. HTML page) as unavailable and falls back", async () => {
+    const fetchMock: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("?xml=1")) {
+        return new Response("<html><body>Rate limited</body></html>", {
+          status: 200,
+        });
+      }
+      if (url.includes("api.opendota.com/api/search?q=SoloOne")) {
+        return new Response(
+          JSON.stringify([{ account_id: 86745912, personaname: "SoloOne" }]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("api.opendota.com/api/players/86745912")) {
+        return new Response(
+          JSON.stringify({
+            rank_tier: 33,
+            profile: { personaname: "SoloOne" },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const result = await resolveAndFetchSteamProfile(
+      "https://steamcommunity.com/id/SoloOne",
+      { fetchImpl: fetchMock, steamApiKey: undefined },
+    );
+    assert.equal(result.steamId64, "76561198047011640");
+  });
+
+  it("falls back to OpenDota /search when both ResolveVanityURL and Steam Community XML are unavailable", async () => {
     const fetchMock: typeof fetch = async (input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("ResolveVanityURL")) {
+        return new Response("Service Unavailable", { status: 503 });
+      }
+      if (url.includes("?xml=1")) {
         return new Response("Service Unavailable", { status: 503 });
       }
       if (url.includes("api.opendota.com/api/search?q=SoloVanity")) {
@@ -464,9 +621,14 @@ describe("resolveAndFetchSteamProfile", () => {
     assert.equal(result.dotaRankTier, 51);
   });
 
-  it("throws VANITY_NOT_FOUND and VANITY_AMBIGUOUS on OpenDota /search edge cases", async () => {
-    const notFoundFetch: typeof fetch = async () =>
-      new Response(JSON.stringify([]), { status: 200 });
+  it("throws VANITY_NOT_FOUND and VANITY_AMBIGUOUS on OpenDota /search edge cases (Steam XML unavailable)", async () => {
+    const notFoundFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("?xml=1")) {
+        return new Response("Bad Gateway", { status: 502 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
 
     await assert.rejects(
       () =>
@@ -481,14 +643,19 @@ describe("resolveAndFetchSteamProfile", () => {
         error instanceof SteamServiceError && error.code === "VANITY_NOT_FOUND",
     );
 
-    const ambiguousFetch: typeof fetch = async () =>
-      new Response(
+    const ambiguousFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("?xml=1")) {
+        throw new Error("timeout");
+      }
+      return new Response(
         JSON.stringify([
           { account_id: 1001, personaname: "Dendi" },
           { account_id: 1002, personaname: "Dendi" },
         ]),
         { status: 200 },
       );
+    };
 
     await assert.rejects(
       () =>

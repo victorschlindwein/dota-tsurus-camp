@@ -86,13 +86,21 @@ Aceita qualquer um dos seguintes formatos (com trim e suporte opcional a URL sem
 
 Constante oficial: `STEAM_ID64_OFFSET = 76561197960265728n`.
 
-### 3.2. Fallback Resiliente (Steam Web API -> OpenDota API)
+### 3.2. Fallback Resiliente (Steam Web API -> Steam Community XML -> OpenDota API)
 
-1. **Resolução de Vanity URL (`/id/<vanity>`):**
-   - Se `STEAM_WEB_API_KEY` estiver configurada: chama `ISteamUser/ResolveVanityURL/v1`.
-   - **Fallback automático para OpenDota:** se `STEAM_WEB_API_KEY` não estiver configurada **ou** a chamada à Steam Web API falhar por indisponibilidade (`UPSTREAM_UNAVAILABLE`), consulta `GET https://api.opendota.com/api/search?q=<vanity>` (timeout 5s):
+> **Atualização — correção de resolução de vanity URL:** o `GET /api/search` da OpenDota busca por _nome de exibição_ (`personaname`), não por vanity URL; sem `STEAM_WEB_API_KEY`, URLs `/id/<vanity>` falhavam com HTTP 400 (ex.: `/id/dizzysch`). A cadeia passou a incluir o endpoint XML público da Steam Community (sem key) antes da OpenDota, e um `VANITY_NOT_FOUND` vindo da Steam passou a ser definitivo. Implementação: `resolveVanity` e `resolveVanityViaSteamCommunityXml` em `src/features/steam/steam-resolver.ts`.
+
+1. **Resolução de Vanity URL (`/id/<vanity>`)** — cadeia em `resolveVanity`; cada passo só avança para o próximo quando falha com `UPSTREAM_UNAVAILABLE` (timeout 5s por chamada):
+   - **Com `STEAM_WEB_API_KEY`:** `ISteamUser/ResolveVanityURL/v1` -> Steam Community XML -> OpenDota `/search`.
+   - **Sem `STEAM_WEB_API_KEY`:** Steam Community XML -> OpenDota `/search`.
+   - **Steam Community XML (`resolveVanityViaSteamCommunityXml`):** `GET https://steamcommunity.com/id/<vanity>/?xml=1` (público, sem key; casa pela própria vanity URL):
+     - `<steamID64>` presente e válido -> retorna `{ steamId64, accountId }`.
+     - `<error>` contendo "could not be found" -> `VANITY_NOT_FOUND`.
+     - Falha de rede, HTTP não-2xx, SteamID64 inválido ou corpo não reconhecido (ex.: página HTML de rate limit) -> `UPSTREAM_UNAVAILABLE` (avança para a OpenDota).
+   - **`VANITY_NOT_FOUND` da Steam (API ou XML) é definitivo:** não cai para a OpenDota `/search`, pois essa busca casa por `personaname` e poderia vincular outro jogador que usa a vanity como apelido.
+   - **Último recurso — OpenDota:** somente quando a(s) etapa(s) Steam anteriores falharam por indisponibilidade, consulta `GET https://api.opendota.com/api/search?q=<vanity>`:
      - Busca correspondência inequívoca (match exato case-insensitive em `personaname` com resultado único ou único resultado retornado pela busca).
-     - Se não houver resultados ou houver ambiguidade irreconciliável sem `STEAM_WEB_API_KEY`, lança `SteamServiceError` (`VANITY_NOT_FOUND` ou `VANITY_AMBIGUOUS` com instrução clara para informar `SteamID64`, `AccountID32` ou URL `/profiles/...`).
+     - Se não houver resultados ou houver ambiguidade irreconciliável, lança `SteamServiceError` (`VANITY_NOT_FOUND` ou `VANITY_AMBIGUOUS` com instrução clara para informar `SteamID64`, `AccountID32` ou URL `/profiles/...`).
 2. **Coleta de Perfil e Medalha:**
    - Executa em paralelo (timeout 5s):
      - `OpenDota`: `GET https://api.opendota.com/api/players/{steamAccountId32}` (retorna `rank_tier`, `profile.personaname`, `profile.avatarfull`, `profile.profileurl`).
@@ -110,6 +118,10 @@ Constante oficial: `STEAM_ID64_OFFSET = 76561197960265728n`.
        dotaRankTier: number | null;
      }
      ```
+
+#### Impacto no Guia de Uso (correção de vanity URL)
+
+Nenhum ajuste de texto necessário: `docs/guia/guia-de-uso.md` já orienta colar `steamcommunity.com/id/seunick`, que agora funciona também sem `STEAM_WEB_API_KEY`.
 
 ### 3.3. Vinculação Cruzada Bidirecional (`users` <-> `players`)
 
@@ -211,5 +223,5 @@ Reutiliza o evento `roster_updated` de `src/types/realtime.ts`, propagando os no
 
 ## 6. Plano de Execução (`SPEC05B-01` e `SPEC05B-02`)
 
-- **SPEC05B-01 (Backend & Banco):** Schema `users` + `players`, migration Drizzle + backfill SQL, utilitários e fallback OpenDota `/search`, `isPlayerReadyForBotLobby`, serviço transacional `player-steam-sync.ts`, `POST`/`DELETE /api/profile/steam`, `POST`/`DELETE /api/admin/players/[playerId]/steam`, `PATCH /api/admin/players/[playerId]`, integração em `roster-actions.ts` e `user-admin-service.ts`, DTOs e queries SSE/públicas.
+- **SPEC05B-01 (Backend & Banco):** Schema `users` + `players`, migration Drizzle + backfill SQL, utilitários e cadeia de resolução de vanity (Steam `ResolveVanityURL` -> Steam Community XML -> OpenDota `/search`, ver 3.2), `isPlayerReadyForBotLobby`, serviço transacional `player-steam-sync.ts`, `POST`/`DELETE /api/profile/steam`, `POST`/`DELETE /api/admin/players/[playerId]/steam`, `PATCH /api/admin/players/[playerId]`, integração em `roster-actions.ts` e `user-admin-service.ts`, DTOs e queries SSE/públicas.
 - **SPEC05B-02 (Frontend & Testes):** `SiteHeader`, `BotLobbyReadyBadge`, `SteamLinkCard`, `MemberPortalView`, rota global `/admin/players` (`AdminPlayersManager`), integração no `RosterManagerClient`, testes unitários (conversão `SteamID64 <-> AccountID32`, parsing `/id/` e `/profiles/`, `isPlayerReadyForBotLobby`, vinculação cruzada `user <-> player` e bloqueio RBAC 403/401).
