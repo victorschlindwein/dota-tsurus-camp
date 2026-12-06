@@ -4,6 +4,7 @@ import {
   formatDotaRankTier,
   parseSteamIdentifier,
   steamId64ToAccountId,
+  trySteamId64ToAccountId,
 } from "./steam-utils.ts";
 
 export type SteamServiceErrorCode =
@@ -163,6 +164,81 @@ async function resolveVanityUrl(
   }
 }
 
+const STEAM_XML_STEAM_ID64_PATTERN = /<steamID64>\s*(\d{17})\s*<\/steamID64>/i;
+const STEAM_XML_ERROR_PATTERN = /<error>([\s\S]*?)<\/error>/i;
+
+/**
+ * Resolves a vanity URL through the public Steam Community XML endpoint
+ * (`/id/<vanity>/?xml=1`), which requires no API key and matches the vanity
+ * itself (unlike OpenDota /search, which matches persona names).
+ */
+export async function resolveVanityViaSteamCommunityXml(
+  vanity: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<{ steamId64: string; accountId: number }> {
+  const url = `https://steamcommunity.com/id/${encodeURIComponent(
+    vanity,
+  )}/?xml=1`;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new SteamServiceError(
+      "UPSTREAM_UNAVAILABLE",
+      "Falha ao conectar na Steam Community para resolver a URL personalizada.",
+    );
+  }
+
+  if (!response.ok) {
+    throw new SteamServiceError(
+      "UPSTREAM_UNAVAILABLE",
+      `Steam Community retornou HTTP ${response.status} ao resolver URL personalizada.`,
+    );
+  }
+
+  let body: string;
+  try {
+    body = await response.text();
+  } catch {
+    throw new SteamServiceError(
+      "UPSTREAM_UNAVAILABLE",
+      "Resposta inválida da Steam Community ao resolver URL personalizada.",
+    );
+  }
+
+  const idMatch = STEAM_XML_STEAM_ID64_PATTERN.exec(body);
+  if (idMatch) {
+    const steamId64 = idMatch[1]!;
+    const accountId = trySteamId64ToAccountId(steamId64);
+    if (accountId === null) {
+      throw new SteamServiceError(
+        "UPSTREAM_UNAVAILABLE",
+        "Steam Community retornou um SteamID64 inválido.",
+      );
+    }
+    return { steamId64, accountId };
+  }
+
+  const errorMatch = STEAM_XML_ERROR_PATTERN.exec(body);
+  if (errorMatch && /could not be found/i.test(errorMatch[1] ?? "")) {
+    throw new SteamServiceError(
+      "VANITY_NOT_FOUND",
+      "Perfil Steam não encontrado para a URL personalizada informada. Confira a URL ou informe seu SteamID64, AccountID32 ou URL /profiles/...",
+    );
+  }
+
+  // Unrecognized body (e.g. rate-limit HTML page): treat as transient.
+  throw new SteamServiceError(
+    "UPSTREAM_UNAVAILABLE",
+    "Resposta inesperada da Steam Community ao resolver URL personalizada.",
+  );
+}
+
 async function resolveVanityViaOpenDotaSearch(
   vanity: string,
   fetchImpl: typeof fetch,
@@ -233,7 +309,7 @@ async function resolveVanityViaOpenDotaSearch(
   if (candidates.length === 0) {
     throw new SteamServiceError(
       "VANITY_NOT_FOUND",
-      "Perfil não encontrado para a URL personalizada informada. Informe seu SteamID64, AccountID32 ou URL /profiles/...",
+      "Steam indisponível e nenhum perfil encontrado na OpenDota para a URL personalizada informada. Informe seu SteamID64, AccountID32 ou URL /profiles/...",
     );
   }
 
@@ -260,7 +336,7 @@ async function resolveVanityViaOpenDotaSearch(
 
   throw new SteamServiceError(
     "VANITY_AMBIGUOUS",
-    "Múltiplos perfis correspondem à URL personalizada informada sem STEAM_WEB_API_KEY. Informe seu SteamID64, AccountID32 ou URL /profiles/...",
+    "Steam indisponível e múltiplos perfis na OpenDota correspondem à URL personalizada informada. Informe seu SteamID64, AccountID32 ou URL /profiles/...",
   );
 }
 
@@ -348,6 +424,53 @@ async function fetchOpenDotaPlayer(
   }
 }
 
+function isUpstreamUnavailable(error: unknown): boolean {
+  return (
+    error instanceof SteamServiceError && error.code === "UPSTREAM_UNAVAILABLE"
+  );
+}
+
+/**
+ * Vanity resolution chain. Each step only falls through to the next on
+ * `UPSTREAM_UNAVAILABLE`:
+ * - with key: Steam ResolveVanityURL -> Steam Community XML -> OpenDota /search
+ * - without key: Steam Community XML -> OpenDota /search
+ *
+ * A `VANITY_NOT_FOUND` from Steam (API or XML) is authoritative and is NOT
+ * retried on OpenDota /search: that endpoint matches persona names, so it
+ * could bind a different player who happens to use the vanity as nickname.
+ */
+async function resolveVanity(
+  vanity: string,
+  steamApiKey: string | undefined,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<{ steamId64: string; accountId: number }> {
+  if (steamApiKey) {
+    try {
+      return await resolveVanityUrl(vanity, steamApiKey, fetchImpl, timeoutMs);
+    } catch (error) {
+      if (!isUpstreamUnavailable(error)) {
+        throw error;
+      }
+    }
+  }
+
+  try {
+    return await resolveVanityViaSteamCommunityXml(
+      vanity,
+      fetchImpl,
+      timeoutMs,
+    );
+  } catch (error) {
+    if (!isUpstreamUnavailable(error)) {
+      throw error;
+    }
+  }
+
+  return resolveVanityViaOpenDotaSearch(vanity, fetchImpl, timeoutMs);
+}
+
 /**
  * Resolves a Steam identifier and fetches persona name, avatar, profile URL,
  * and Dota 2 rank tier from Steam Web API (when configured) and OpenDota with graceful fallback.
@@ -373,42 +496,14 @@ export async function resolveAndFetchSteamProfile(
   let accountId: number;
 
   if (parsedResult.parsed.kind === "vanity") {
-    const vanity = parsedResult.parsed.vanity;
-    if (steamApiKey) {
-      try {
-        const resolved = await resolveVanityUrl(
-          vanity,
-          steamApiKey,
-          fetchImpl,
-          timeoutMs,
-        );
-        steamId64 = resolved.steamId64;
-        accountId = resolved.accountId;
-      } catch (error) {
-        if (
-          error instanceof SteamServiceError &&
-          error.code === "UPSTREAM_UNAVAILABLE"
-        ) {
-          const fallbackResolved = await resolveVanityViaOpenDotaSearch(
-            vanity,
-            fetchImpl,
-            timeoutMs,
-          );
-          steamId64 = fallbackResolved.steamId64;
-          accountId = fallbackResolved.accountId;
-        } else {
-          throw error;
-        }
-      }
-    } else {
-      const resolved = await resolveVanityViaOpenDotaSearch(
-        vanity,
-        fetchImpl,
-        timeoutMs,
-      );
-      steamId64 = resolved.steamId64;
-      accountId = resolved.accountId;
-    }
+    const resolved = await resolveVanity(
+      parsedResult.parsed.vanity,
+      steamApiKey,
+      fetchImpl,
+      timeoutMs,
+    );
+    steamId64 = resolved.steamId64;
+    accountId = resolved.accountId;
   } else {
     steamId64 = parsedResult.parsed.steamId64;
     accountId = parsedResult.parsed.accountId;

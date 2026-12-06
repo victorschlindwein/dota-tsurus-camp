@@ -55,6 +55,13 @@ case "$agent" in
     deny "Permitido: páginas/layouts/loading/error/not-found/template em src/app (exceto api), src/components, src/hooks, src/features/*/components, src/features/*/hooks e arquivos CSS/Tailwind."
     ;;
 
+  docs-writer)
+    case "$rel" in
+      docs/guia/* | README.md) exit 0 ;;
+    esac
+    deny "Permitido apenas: docs/guia/** e README.md."
+    ;;
+
   qa-reviewer)
     deny "O qa-reviewer apenas audita e reporta APROVADO/REPROVADO; não edita arquivos do projeto."
     ;;
