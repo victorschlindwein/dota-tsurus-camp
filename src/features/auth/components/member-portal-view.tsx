@@ -28,6 +28,7 @@ import {
 } from "@/features/steam/components/steam-badges";
 import { SteamLinkCard } from "@/features/steam/components/steam-link-card";
 import { TournamentStatusBadge } from "@/features/tournament/components/tournament-status-badge";
+import { DRAFT_SESSION_STATE_LABEL } from "@/features/draft/components/draft-session-state-label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MatchStage, MatchStatus } from "@/types/domain";
@@ -267,7 +268,7 @@ export async function MemberPortalView() {
                       <TournamentStatusBadge status={tournament.status} />
                       {draftSession ? (
                         <Badge variant="muted">
-                          Draft: {draftSession.state}
+                          Draft: {DRAFT_SESSION_STATE_LABEL[draftSession.state]}
                         </Badge>
                       ) : null}
                     </div>
