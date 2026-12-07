@@ -14,8 +14,13 @@ const TAG_RANK: Record<string, number> = {
   DLT: 4,
 };
 
+// Este spec percorre o ciclo inteiro do campeonato contra o banco remoto (Neon);
+// a latência de cada Server Action/consulta acumula. Por isso o teste tem 10 min
+// e as asserções que aguardam respostas do servidor usam 45s em vez dos 15s globais.
+const slowExpect = expect.configure({ timeout: 45_000 });
+
 test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Portal MEMBER", () => {
-  test.setTimeout(180_000);
+  test.setTimeout(600_000);
 
   const stamp = Date.now();
   const slug = `e2e-spec03-${stamp}`;
@@ -82,8 +87,8 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
     await adminPage.locator("#gf-best-of").selectOption("3");
     await adminPage.getByRole("button", { name: "Criar Campeonato" }).click();
 
-    await expect(adminPage).toHaveURL(new RegExp(`/admin/t/${slug}$`));
-    await expect(
+    await slowExpect(adminPage).toHaveURL(new RegExp(`/admin/t/${slug}$`));
+    await slowExpect(
       adminPage.getByRole("heading", { name: tournamentName }),
     ).toBeVisible();
 
@@ -104,7 +109,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       await adminPage
         .getByRole("button", { name: "Adicionar Jogador" })
         .click();
-      await expect(adminPage.locator("#new-player-nick")).toHaveValue("");
+      await slowExpect(adminPage.locator("#new-player-nick")).toHaveValue("");
     }
 
     // Cadastrar 4 times vinculando capitães e draftOrder 1..4
@@ -132,7 +137,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       await adminPage.locator("#new-team-cap").selectOption(capOptionValue);
 
       await adminPage.getByRole("button", { name: "Cadastrar Time" }).click();
-      await expect(adminPage.locator("#new-team-name")).toHaveValue("");
+      await slowExpect(adminPage.locator("#new-team-name")).toHaveValue("");
     }
 
     // Buscar IDs reais via /api/admin/users para vincular CAPTAIN 1 -> ALP, CAPTAIN 2 -> BRV, MEMBER -> E2EMemberStar
@@ -181,13 +186,15 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
 
     // 4. Iniciar Snake Draft
     await adminPage.getByRole("tab", { name: /Controle do Draft/i }).click();
-    await expect(
+    await slowExpect(
       adminPage.getByText("Pronto para iniciar (4 times, 16 picks)."),
     ).toBeVisible();
     await adminPage
       .getByRole("button", { name: "Iniciar Snake Draft" })
       .click();
-    await expect(adminPage.getByText("Snake Draft iniciado!")).toBeVisible();
+    await slowExpect(
+      adminPage.getByText("Snake Draft iniciado!"),
+    ).toBeVisible();
 
     // 5. Abrir 3 contextos independentes: Capitão 1, Capitão 2 e Observador
     const cap1Context = await browser.newContext();
@@ -211,13 +218,19 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
     await observerPage.goto(`/t/${slug}/draft`);
 
     // Verificar isolamento inicial: é a vez do Time 1 (Alpha Squad)
-    await expect(cap1Page.getByText("É A SUA VEZ DE ESCOLHER!")).toBeVisible();
-    await expect(cap1Page.getByText("SSE Conectado")).toBeVisible();
-    await expect(cap2Page.getByText(/Aguardando escolha de/i)).toBeVisible();
-    await expect(cap2Page.getByText("SSE Conectado")).toBeVisible();
-    await expect(observerPage.getByText("Modo Observador")).toBeVisible();
-    await expect(observerPage.getByText("Tempo Real Conectado")).toBeVisible();
-    await expect(
+    await slowExpect(
+      cap1Page.getByText("É A SUA VEZ DE ESCOLHER!"),
+    ).toBeVisible();
+    await slowExpect(cap1Page.getByText("SSE Conectado")).toBeVisible();
+    await slowExpect(
+      cap2Page.getByText(/Aguardando escolha de/i),
+    ).toBeVisible();
+    await slowExpect(cap2Page.getByText("SSE Conectado")).toBeVisible();
+    await slowExpect(observerPage.getByText("Modo Observador")).toBeVisible();
+    await slowExpect(
+      observerPage.getByText("Tempo Real Conectado"),
+    ).toBeVisible();
+    await slowExpect(
       observerPage.getByRole("button", { name: /Draftar/i }),
     ).toHaveCount(0);
 
@@ -227,7 +240,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       .locator("div.grid > div")
       .filter({ hasText: "E2EMemberStar" })
       .getByRole("button", { name: "Draftar" });
-    await expect(cap1StarBtn).toBeEnabled();
+    await slowExpect(cap1StarBtn).toBeEnabled();
 
     const cap2StarBtn = cap2Page
       .locator("section")
@@ -235,7 +248,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       .locator("div.grid > div")
       .filter({ hasText: "E2EMemberStar" })
       .getByRole("button", { name: "Draftar" });
-    await expect(cap2StarBtn).toBeDisabled();
+    await slowExpect(cap2StarBtn).toBeDisabled();
 
     // Capturar o ID da Server Action quando Capitão 1 realiza o Pick #1
     let capturedActionId: string | null = null;
@@ -248,16 +261,20 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
 
     // Capitão 1 escolhe E2EMemberStar
     await cap1StarBtn.click();
-    await expect(
+    await slowExpect(
       cap1Page.getByText("Pick confirmado: E2EMemberStar"),
     ).toBeVisible();
 
     // Verificar SSE em tempo real no Observador e no Capitão 2 (SEM reload!)
-    await expect(observerPage.getByText("E2EMemberStar").first()).toBeVisible();
-    await expect(
+    await slowExpect(
+      observerPage.getByText("E2EMemberStar").first(),
+    ).toBeVisible();
+    await slowExpect(
       observerPage.getByText("Última Escolha").first(),
     ).toBeVisible();
-    await expect(cap2Page.getByText("É A SUA VEZ DE ESCOLHER!")).toBeVisible();
+    await slowExpect(
+      cap2Page.getByText("É A SUA VEZ DE ESCOLHER!"),
+    ).toBeVisible();
 
     // Tentativa direta com sessão do Capitão 2 mirando team1Id -> FORBIDDEN
     expect(capturedActionId).toBeTruthy();
@@ -306,15 +323,15 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       .locator("div.grid > div")
       .filter({ hasText: "E2EPool02" })
       .getByRole("button", { name: "Draftar" });
-    await expect(cap2Pool02Btn).toBeEnabled();
+    await slowExpect(cap2Pool02Btn).toBeEnabled();
     await cap2Pool02Btn.click();
-    await expect(
+    await slowExpect(
       cap2Page.getByText("Pick confirmado: E2EPool02"),
     ).toBeVisible();
 
     // Observador recebe Pick #2 via SSE e passa para [CHR] Charlie Squad
-    await expect(observerPage.getByText("E2EPool02").first()).toBeVisible();
-    await expect(
+    await slowExpect(observerPage.getByText("E2EPool02").first()).toBeVisible();
+    await slowExpect(
       observerPage.locator("h2").filter({ hasText: "Charlie Squad" }),
     ).toBeVisible();
 
@@ -337,7 +354,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
     });
 
     for (let i = 3; i <= 16; i++) {
-      await expect(overrideSelect).toBeVisible();
+      await slowExpect(overrideSelect).toBeVisible();
       const firstPlayerVal = await overrideSelect
         .locator("option")
         .evaluateAll((opts) => {
@@ -349,7 +366,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       await forcePickBtn.click();
 
       if (i < 16) {
-        await expect(
+        await slowExpect(
           adminPage.getByRole("button", {
             name: new RegExp(`Desfazer Último Pick \\(#${i}\\)`),
           }),
@@ -358,8 +375,8 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
     }
 
     // Confirmar transição automática para GROUP_STAGE (COMPLETED)
-    await expect(adminPage.getByText("COMPLETED")).toBeVisible();
-    await expect(
+    await slowExpect(adminPage.getByText("COMPLETED")).toBeVisible();
+    await slowExpect(
       adminPage.locator("section").first().getByText("Fase de Grupos"),
     ).toBeVisible();
 
@@ -369,7 +386,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       .locator("section")
       .filter({ hasText: "Fase de Grupos (Round Robin)" });
     const groupCards = groupSection.locator("div.grid.gap-3 > div");
-    await expect(groupCards).toHaveCount(6);
+    await slowExpect(groupCards).toHaveCount(6);
 
     for (let idx = 0; idx < 6; idx++) {
       const card = groupCards.nth(idx);
@@ -385,20 +402,20 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
         (TAG_RANK[firstTag] ?? 99) < (TAG_RANK[secondTag] ?? 99) ? 0 : 1;
 
       await forceButtons.nth(winnerIdx).click();
-      await expect(card.getByText("FINALIZADA")).toBeVisible();
+      await slowExpect(card.getByText("FINALIZADA")).toBeVisible();
     }
 
     // 8. Avançar para PLAYOFFS
     await adminPage
       .getByRole("tab", { name: /Configurações & Fases/i })
       .click();
-    await expect(
+    await slowExpect(
       adminPage.getByText("Progresso da Fase de Grupos: 6 / 6 partidas"),
     ).toBeVisible();
     await adminPage
       .getByRole("button", { name: "Avançar para Playoffs" })
       .click();
-    await expect(
+    await slowExpect(
       adminPage.getByText(
         "Playoffs Asymmetric Double Elimination gerados com sucesso!",
       ),
@@ -423,7 +440,7 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
         .filter({ has: adminPage.getByText("Forçar Vencedor:") })
         .first();
 
-      await expect(card).toBeVisible();
+      await slowExpect(card).toBeVisible();
       const forceRow = card
         .locator("div")
         .filter({ hasText: "Forçar Vencedor:" })
@@ -433,17 +450,17 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       const tagB = (await buttons.nth(1).innerText()).trim();
       const winnerIdx = (TAG_RANK[tagA] ?? 99) < (TAG_RANK[tagB] ?? 99) ? 0 : 1;
       await buttons.nth(winnerIdx).click();
-      await expect(card.getByText("FINALIZADA")).toBeVisible();
+      await slowExpect(card.getByText("FINALIZADA")).toBeVisible();
     }
 
     // Verificar status FINISHED no header do painel
-    await expect(
+    await slowExpect(
       adminPage.locator("section").first().getByText("Finalizado"),
     ).toBeVisible();
 
     // Verificar tela pública do bracket
     await adminPage.goto(`/t/${slug}/bracket`);
-    await expect(adminPage.getByText("Alpha Squad").first()).toBeVisible();
+    await slowExpect(adminPage.getByText("Alpha Squad").first()).toBeVisible();
 
     // 10. Login como MEMBER vinculado e validação do /portal
     const memberContext = await browser.newContext();
@@ -451,31 +468,31 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
     const memberTracker = trackPageErrors(memberPage);
 
     await loginViaUi(memberPage, memberUsername, userPass, /\/portal$/);
-    await expect(
+    await slowExpect(
       memberPage.getByRole("heading", { name: /Portal de E2E Flow Member/i }),
     ).toBeVisible();
 
     const tournamentSection = memberPage
       .locator("section")
       .filter({ hasText: tournamentName });
-    await expect(tournamentSection).toBeVisible();
-    await expect(
+    await slowExpect(tournamentSection).toBeVisible();
+    await slowExpect(
       tournamentSection.getByText("E2EMemberStar").first(),
     ).toBeVisible();
-    await expect(tournamentSection.getByText("DRAFTED")).toBeVisible();
-    await expect(
+    await slowExpect(tournamentSection.getByText("DRAFTED")).toBeVisible();
+    await slowExpect(
       tournamentSection.getByText("Alpha Squad", { exact: true }),
     ).toBeVisible();
-    await expect(tournamentSection.getByText("Você")).toBeVisible();
-    await expect(
+    await slowExpect(tournamentSection.getByText("Você")).toBeVisible();
+    await slowExpect(
       tournamentSection.getByText(/Resultados Recentes \([1-9]\d*\)/),
     ).toBeVisible();
 
     // Sem ações administrativas no portal do MEMBER
-    await expect(
+    await slowExpect(
       memberPage.getByRole("link", { name: /Painel Admin/i }),
     ).toHaveCount(0);
-    await expect(
+    await slowExpect(
       memberPage.getByRole("link", { name: /Gerenciar Usuários/i }),
     ).toHaveCount(0);
 
