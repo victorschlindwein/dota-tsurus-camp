@@ -89,7 +89,7 @@ O sistema tem **quatro perfis**. Cada um enxerga e faz coisas diferentes:
 2. **Draft ao vivo:** o administrador dá a largada. Cada time termina com **5 jogadores**: o capitão e mais 4 escolhidos em 4 rodadas de Snake Draft. Cada capitão tem um tempo para escolher. Se o tempo acabar, o sistema escolhe um jogador disponível **aleatoriamente** e passa a vez.
 3. **Fase de grupos:** quando o draft termina, o sistema gera sozinho todos os confrontos. A classificação usa, nesta ordem: **pontos → confronto direto → total de kills**. Se mesmo assim houver empate, o administrador define a ordem.
 4. **Playoffs:** os **4 melhores** começam na chave superior. Os demais começam na chave inferior, onde perder significa eliminação. Os vencedores avançam sozinhos no chaveamento.
-5. **Grande Final:** define o campeão.
+5. **Grande Final:** define o campeão, que ganha destaque no topo da aba **Grupos & Playoffs** (veja a [seção do visitante](#grupos--playoffs)).
 
 ---
 
@@ -111,25 +111,41 @@ Resumo do campeonato: formato, número de times e jogadores, e os times particip
 - a última escolha feita, em destaque;
 - os jogadores ainda disponíveis, com filtros por posição e busca por nome.
 
-O selo **"Tempo Real Conectado"** indica que a tela está recebendo as atualizações ao vivo.
+O selo **"Tempo Real Conectado"** indica que a tela está recebendo as atualizações ao vivo. Se algo parecer desatualizado, o botão **"Ressincronizar"** recarrega o estado do draft na hora.
 
-![Planilha de draft ao vivo](img/03-planilha-draft.png)
+No exemplo abaixo, o draft está na 2ª rodada: é a vez da **Maré Itajaí** (pick 11 de 24), o cronômetro está correndo e a última escolha (RoshPit, da Gaspar Golems) aparece em destaque.
+
+![Planilha de draft ao vivo, na 2ª rodada, com a vez da Maré Itajaí e a última escolha em destaque](img/03-planilha-draft.png)
 
 ### Grupos & Playoffs
 
-A tabela de classificação da fase de grupos (pontos, vitórias, derrotas e kills), a lista de partidas e o chaveamento dos playoffs. Tudo é atualizado sozinho a cada resultado.
+A tabela de classificação da fase de grupos (pontos, jogos, vitórias, derrotas e kills), a lista de partidas e o chaveamento dos playoffs. Tudo é atualizado sozinho a cada resultado. Os botões **"Visão Completa"**, **"Playoffs & Grupos"** e **"Ranking de Palpites"** mudam o que aparece na tela.
 
-![Grupos e playoffs](img/04-grupos-playoffs.png)
+Na classificação, a coluna **Desempate** mostra qual critério decidiu a posição de cada time. Os times que vão começar na chave superior aparecem com a marca **Upper**, e os demais com **Lower**.
+
+![Classificação da fase de grupos, com a coluna Desempate e a marca Upper ou Lower de cada time](img/04-grupos-playoffs.png)
+
+Quando os playoffs começam, o chaveamento aparece logo abaixo, dividido em **Upper Bracket** e **Lower Bracket**. Cada série mostra o placar, as kills, a situação (**Finalizada**, **Pronta** ou **Pendente**) e o bolão daquela partida. O vencedor avança sozinho para a próxima fase.
+
+![Chaveamento dos playoffs, com as semifinais da chave superior finalizadas e a final da chave superior pronta](img/22-playoffs-chaveamento.png)
+
+Quando a Grande Final termina, o campeão ganha um destaque no topo da aba, e o selo do campeonato passa a mostrar **"Finalizado"**.
+
+![Destaque do campeão do torneio no topo da aba Grupos & Playoffs](img/23-campeao.png)
 
 ### Bolão & Ranking
 
-Mostra as partidas abertas para palpite, a porcentagem de votos em cada time e o **ranking de quem mais acertou**. O visitante vê tudo, mas só quem tem login pode palpitar.
+Mostra as partidas abertas para palpite, a porcentagem de votos em cada time e o **ranking de quem mais acertou**. O ranking traz, para cada participante, os acertos, o total de palpites, o aproveitamento e o horário do último acerto. O visitante vê tudo, mas só quem tem login pode palpitar.
 
-![Bolão e ranking](img/05-bolao.png)
+![Ranking de acertadores do bolão, com acertos, palpites e aproveitamento de cada participante](img/05-bolao.png)
 
 ### Mock Draft
 
 O simulador de draft e o ranking de quem melhor previu o draft oficial. Detalhes na [seção do jogador](#simular-o-draft-mock-draft).
+
+Quando o draft oficial termina, o **Ranking de Simulações** mostra quantos jogadores cada pessoa acertou no time certo (de 24, num campeonato com 6 times) e quando a simulação foi salva.
+
+![Ranking de simulações do Mock Draft, com os acertos de cada participante depois do draft oficial](img/20-mock-draft-ranking.png)
 
 ### Chat do Draft
 
@@ -153,12 +169,12 @@ Na planilha do draft, o botão **"Chat do Draft"** (canto inferior direito) abre
 
 É a sua página no campeonato. Nela você vê:
 
-- **Seu perfil no campeonato:** posições em que joga, MMR/medalha e seu status. **AVAILABLE** significa que você ainda está no pool esperando ser escolhido; **DRAFTED** significa que você já foi escolhido.
+- **Seu perfil no campeonato:** posições em que joga, MMR/medalha e seu status. **AVAILABLE** significa que você ainda está no pool esperando ser escolhido; **DRAFTED** significa que você já foi escolhido. Enquanto a Steam não estiver vinculada, aparece o aviso **"Steam pendente"**.
 - **Seu time atual**, assim que for escolhido, com os colegas de elenco.
 - **Picks do time**: em que ordem cada jogador do seu time foi escolhido.
 - **Próximos confrontos** e **resultados recentes** do seu time.
 
-![Portal do jogador](img/07-portal-jogador.png)
+![Portal do jogador já escolhido no draft, com o time atual e o aviso de Steam pendente](img/07-portal-jogador.png)
 
 ### Vincular sua conta Steam
 
@@ -174,7 +190,7 @@ Para atualizar os dados depois (por exemplo, quando você subir de medalha), use
 
 Na **Planilha de Draft**, abra o **"Chat do Draft"** e comente ao vivo enquanto os capitães escolhem. As mensagens têm até 280 caracteres.
 
-![Chat ao vivo do draft](img/09-chat-draft.png)
+![Chat do draft aberto ao lado da planilha, com mensagens de jogadores e capitães](img/09-chat-draft.png)
 
 ### Dar seus palpites (Bolão)
 
@@ -184,7 +200,9 @@ Na aba **Bolão & Ranking**:
 2. Vote no time que você acha que vai vencer.
 3. Você pode **mudar o voto até a partida começar**. Depois disso, o palpite fica travado.
 
-Quando a partida termina, o ranking é atualizado sozinho. Em caso de empate, fica na frente **quem acertou primeiro**.
+Quando a partida é marcada como "Ao Vivo", o cartão dela passa a mostrar **"Palpites encerrados"**. Quando a partida termina, o ranking é atualizado sozinho. Em caso de empate, fica na frente **quem acertou primeiro**. A sua linha no ranking aparece destacada com a marca **"Você"**.
+
+![Ranking do bolão visto por um jogador logado, com a própria linha destacada](img/19-bolao-palpite.png)
 
 ### Simular o draft (Mock Draft)
 
@@ -194,9 +212,9 @@ Na aba **Mock Draft**, você brinca de capitão de todos os times:
 2. Se quiser agilizar, **"Preencher restantes (MMR)"** completa as vagas vazias com os jogadores de maior MMR.
 3. Clique em **"Salvar Simulação"**.
 
-A simulação só pode ser salva **antes de o draft oficial começar**. Quando o draft acaba, o sistema compara a sua simulação com o resultado real. Cada jogador que você colocou no time certo vale um acerto. Quem acertar mais lidera o ranking; no empate, fica na frente quem salvou primeiro.
+A simulação só pode ser salva **antes de o draft oficial começar**. Quando o draft acaba, o sistema compara a sua simulação com o resultado real. Cada jogador que você colocou no time certo vale um acerto. Quem acertar mais lidera o ranking; no empate, fica na frente quem salvou primeiro. O ranking aparece na própria aba (veja o exemplo na [seção do visitante](#mock-draft)).
 
-![Simulador de draft](img/08-mock-draft.png)
+![Simulador de draft com as 24 vagas preenchidas e a simulação salva](img/08-mock-draft.png)
 
 ---
 
@@ -213,11 +231,15 @@ O capitão faz **tudo o que o jogador faz** e, além disso, tem a **Sala do Capi
 
 - À esquerda fica **Seu Elenco**: o capitão já ocupa a vaga 1, e as outras 4 vagas são preenchidas a cada rodada.
 - À direita fica o **Pool Disponível**, com busca por nome e filtros por posição. É possível filtrar por "qualquer uma" ou "todas" as posições selecionadas.
-- Quando chega **a sua vez**, o botão **"Draftar"** é liberado em cada jogador. Basta clicar no escolhido.
+- Quando chega **a sua vez**, aparece o aviso **"É a sua vez de escolher!"** e o botão **"Draftar"** é liberado em cada jogador. Basta clicar no escolhido.
 - Fique de olho no **cronômetro**: se o tempo acabar, o sistema escolhe um jogador disponível **aleatoriamente** para o seu time e passa a vez.
 - Só o capitão da vez consegue escolher, então ninguém faz pick no lugar de outro time.
 
-![Sala do capitão](img/10-sala-capitao.png)
+![Sala do capitão na vez dele, com o aviso "É a sua vez de escolher!" e os botões Draftar liberados](img/10-sala-capitao.png)
+
+Quando **não** é a sua vez, os botões **"Draftar"** ficam bloqueados e o topo mostra **"Aguardando escolha de"** com o nome do time da vez, a rodada e o número do pick. Logo depois de você escolher, aparece a confirmação **"Pick confirmado"** com o nome do jogador.
+
+![Sala do capitão fora da vez, aguardando a escolha de outro time e com os botões Draftar bloqueados](img/18-sala-capitao-aguardando.png)
 
 > 💡 **Dica:** antes do draft, use os filtros do pool e o Mock Draft para montar sua estratégia. Na hora, a escolha precisa ser rápida.
 
@@ -255,7 +277,7 @@ O painel tem quatro abas:
 
 - **Cadastrar time:** nome, tag (sigla de 2 a 8 letras), ordem no draft e capitão.
 - **Cadastrar jogador no pool:** nickname, MMR e medalha (opcionais), Steam (opcional) e as posições em que ele joga.
-- **Ordem do draft:** defina quem escolhe primeiro. O botão "Numerar 1..N" ajuda a organizar.
+- **Ordem do draft:** defina quem escolhe primeiro. O botão **"Numerar 1..N"** (com 6 times, **"Numerar 1..6"**) ajuda a organizar, e **"Salvar Ordem do Draft"** grava a ordem.
 
 ![Elenco e times](img/15-admin-elenco-times.png)
 
@@ -303,10 +325,13 @@ Na aba **Controle do Draft**:
 | **Pausar / Retomar Draft**     | Um capitão caiu da call? Pause, resolva e retome.                                                       |
 | **Forçar Pick no Turno Atual** | Faz a escolha no lugar do capitão da vez (por exemplo, a pedido dele).                                  |
 | **Substituir Pick**            | Troca um jogador já escolhido por outro, para corrigir um engano.                                       |
-| **Desfazer Último Pick**       | Volta a última escolha para o pool.                                                                     |
+| **Desfazer Último Pick**       | Volta a última escolha para o pool. O draft fica pausado; retome quando estiver tudo certo.             |
+| **Aplicar Estado & Timer**     | Ajusta o tempo restante da vez atual ou muda o estado do draft (por exemplo, congelar o cronômetro).    |
 | **Desfazer e Reabrir Draft**   | Depois de o draft terminar, reabre a etapa (as partidas de grupo que ainda não começaram são apagadas). |
 
-![Controle do draft](img/16-admin-controle-draft.png)
+O topo da aba mostra o estado atual do draft, de quem é a vez, a rodada e o cronômetro.
+
+![Controle do draft em andamento, com a vez da Maré Itajaí, o cronômetro e as ações do administrador](img/16-admin-controle-draft.png)
 
 Quando o último pick é feito, a **fase de grupos começa automaticamente**, com todos os confrontos gerados.
 
@@ -318,15 +343,18 @@ Na aba **Partidas & Playoffs**, para cada partida:
 - **Salvar Placar**: informe o placar da série e as **kills** de cada time. As kills servem de desempate.
 - **Vitória por W.O.**: registra a vitória sem jogo, com as kills zeradas.
 - **Reverter**: desfaz um resultado lançado por engano. Nos playoffs, o chaveamento se ajusta sozinho.
+- **Forçar Vencedor**: define o vencedor da partida com um clique na sigla do time, sem digitar placar.
 
-![Partidas e playoffs](img/17-admin-partidas-playoffs.png)
+![Partidas da fase de grupos já finalizadas, com placar, kills e os botões Salvar Placar e Reverter](img/17-admin-partidas-playoffs.png)
 
 **Passagem para os playoffs** (aba _Configurações & Fases_):
 
-1. Confira a classificação final da fase de grupos.
+1. Confira o progresso da fase de grupos (por exemplo, **"15 / 15 partidas finalizadas"**) e a lista de seeds, que já mostra quem começa na chave **Upper** e quem começa na **Lower**.
 2. Se o sistema avisar **"Empate absoluto"** (times iguais em pontos, confronto direto e kills), use **Subir seed / Descer seed** para definir a ordem e clique em **"Salvar Ordem de Seeds"**.
 3. Clique em **"Avançar para Playoffs"**. O chaveamento é montado automaticamente.
 4. Precisa voltar atrás? **"Reverter para Grupos"** desfaz a passagem.
+
+![Fase de grupos concluída, com a lista de seeds e o botão Avançar para Playoffs](img/21-admin-avancar-playoffs.png)
 
 > 🛡️ **Rede de segurança:** praticamente toda ação do administrador pode ser desfeita. Isso dá tranquilidade para corrigir erros no meio do evento sem refazer nada na mão.
 
