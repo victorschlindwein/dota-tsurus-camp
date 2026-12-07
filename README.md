@@ -146,21 +146,24 @@ Acesse [http://localhost:3000](http://localhost:3000) no navegador.
 
 ## Scripts Disponíveis
 
-| Comando                | Descrição                                                            |
-| :--------------------- | :------------------------------------------------------------------- |
-| `npm run dev`          | Inicia o servidor Next.js em modo de desenvolvimento                 |
-| `npm run build`        | Gera o build de produção e valida rotas/tipos                        |
-| `npm run start`        | Inicia o servidor em modo de produção                                |
-| `npm run lint`         | Executa o ESLint em todo o projeto                                   |
-| `npm run typecheck`    | Verifica a tipagem TypeScript (`tsc --noEmit`)                       |
-| `npm run format`       | Formata os arquivos com Prettier                                     |
-| `npm run format:check` | Verifica a formatação com Prettier                                   |
-| `npm run test`         | Executa os testes unitários (`node --test`)                          |
-| `npm run test:e2e`     | Executa a suíte end-to-end com Playwright                            |
-| `npm run db:generate`  | Gera novas migrations SQL via Drizzle Kit                            |
-| `npm run db:migrate`   | Aplica migrations pendentes no Postgres                              |
-| `npm run db:push`      | Sincroniza o schema diretamente no banco (ambientes locais/efêmeros) |
-| `npm run db:seed`      | Executa o seed idempotente no banco configurado                      |
+| Comando                | Descrição                                                                                         |
+| :--------------------- | :------------------------------------------------------------------------------------------------ |
+| `npm run dev`          | Inicia o servidor Next.js em modo de desenvolvimento                                              |
+| `npm run build`        | Gera o build de produção e valida rotas/tipos                                                     |
+| `npm run start`        | Inicia o servidor em modo de produção                                                             |
+| `npm run lint`         | Executa o ESLint em todo o projeto                                                                |
+| `npm run typecheck`    | Verifica a tipagem TypeScript (`tsc --noEmit`)                                                    |
+| `npm run format`       | Formata os arquivos com Prettier                                                                  |
+| `npm run format:check` | Verifica a formatação com Prettier                                                                |
+| `npm run test`         | Executa os testes unitários (`node --test`)                                                       |
+| `npm run test:e2e`     | Executa a suíte end-to-end com Playwright                                                         |
+| `npm run db:generate`  | Gera novas migrations SQL via Drizzle Kit                                                         |
+| `npm run db:migrate`   | Aplica migrations pendentes no Postgres                                                           |
+| `npm run db:push`      | Sincroniza o schema diretamente no banco (ambientes locais/efêmeros)                              |
+| `npm run db:seed`      | Executa o seed idempotente no banco configurado                                                   |
+| `npm run docs:screens` | Regenera os prints do Guia de Uso (`docs/guia/img/`) com um campeonato de demonstração temporário |
+
+> Os prints do Guia de Uso são gerados por `npm run docs:screens` e regenerados apenas no release (`develop` → `main`). O script requer `.env.local` com o banco de develop e as credenciais de admin; ele cria e apaga sozinho os dados de demonstração.
 
 ---
 
