@@ -8,6 +8,30 @@ export const predictMatchSchema = z.object({
     .min(1, "Selecione o time vencedor."),
 });
 
+const EXPLICIT_OFFSET_RE = /(?:[zZ]|[+-]\d{2}(?::?\d{2})?)$/;
+
+/**
+ * Converts a DB timestamp to epoch ms. Strings without an explicit offset (as
+ * returned by Postgres for `timestamp without time zone` columns, which store
+ * UTC here) are interpreted as UTC — never in the server's local time zone.
+ */
+export function timestampToEpochMs(
+  value: Date | string | number | null | undefined,
+): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  // Postgres may emit hour-only offsets ("-03"), which Date.parse rejects.
+  const iso = trimmed.replace(" ", "T").replace(/(T[^+-]*[+-]\d{2})$/, "$1:00");
+  const parsed = Date.parse(EXPLICIT_OFFSET_RE.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 export interface MatchPredictionEligibilityInput {
   teamAId: string | null;
   teamBId: string | null;

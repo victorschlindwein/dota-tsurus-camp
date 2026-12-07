@@ -5,22 +5,11 @@ import { matchPredictions, matches, users } from "@/server/db/schema";
 import {
   computeMatchVoteBreakdown,
   rankPredictionLeaderboard,
+  timestampToEpochMs,
   type MatchPredictionSummaryDTO,
   type MatchVoteRecord,
   type PredictionLeaderboardRowDTO,
 } from "./prediction-utils";
-
-function toEpochMs(
-  value: Date | string | number | null | undefined,
-): number | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.getTime();
-  }
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? null : parsed;
-}
 
 /**
  * Computes the prediction summary for a single match in a tournament.
@@ -138,9 +127,13 @@ export async function getTournamentPredictionRanking(
   executor: DbExecutor = db,
 ): Promise<PredictionLeaderboardRowDTO[]> {
   const correctCountExpr = sql<number>`coalesce(sum(case when ${matchPredictions.predictedWinnerTeamId} = ${matches.winnerTeamId} then 1 else 0 end), 0)::int`;
-  const lastCorrectVoteExpr = sql<
-    Date | string | null
-  >`max(case when ${matchPredictions.predictedWinnerTeamId} = ${matches.winnerTeamId} then ${matchPredictions.createdAt} else null end)`;
+  // `created_at` is `timestamp without time zone` holding UTC. Raw SQL skips the
+  // column decoder, so the driver returns an offset-less string; `mapWith`
+  // re-applies the column mapping (string + "+0000" -> Date in UTC).
+  const lastCorrectVoteExpr =
+    sql<Date | null>`max(case when ${matchPredictions.predictedWinnerTeamId} = ${matches.winnerTeamId} then ${matchPredictions.createdAt} else null end)`.mapWith(
+      matchPredictions.createdAt,
+    );
 
   const rows = await executor
     .select({
@@ -177,7 +170,7 @@ export async function getTournamentPredictionRanking(
       role: row.role,
       correctPredictions: Number(row.correctPredictions),
       totalPredictions: Number(row.totalPredictions),
-      lastCorrectVoteAt: toEpochMs(row.lastCorrectVoteAt),
+      lastCorrectVoteAt: timestampToEpochMs(row.lastCorrectVoteAt),
     })),
   );
 }

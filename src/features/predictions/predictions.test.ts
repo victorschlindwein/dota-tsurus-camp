@@ -6,6 +6,7 @@ import {
   isPredictedTeamInMatch,
   predictMatchSchema,
   rankPredictionLeaderboard,
+  timestampToEpochMs,
 } from "./prediction-utils.ts";
 
 describe("predictions: predictMatchSchema", () => {
@@ -328,5 +329,34 @@ describe("predictions: rankPredictionLeaderboard", () => {
         },
       ],
     );
+  });
+});
+
+describe("predictions: timestampToEpochMs", () => {
+  const expected = Date.UTC(2026, 11, 7, 1, 11, 27, 490);
+
+  it("treats offset-less Postgres timestamp strings as UTC", () => {
+    assert.equal(timestampToEpochMs("2026-12-07 01:11:27.490701"), expected);
+    assert.equal(timestampToEpochMs("2026-12-07T01:11:27.490"), expected);
+  });
+
+  it("respects explicit offsets", () => {
+    assert.equal(timestampToEpochMs("2026-12-07T01:11:27.490Z"), expected);
+    assert.equal(timestampToEpochMs("2026-12-06 22:11:27.490-03"), expected);
+    assert.equal(timestampToEpochMs("2026-12-06T22:11:27.490-03:00"), expected);
+  });
+
+  it("passes through Date and epoch values", () => {
+    assert.equal(timestampToEpochMs(new Date(expected)), expected);
+    assert.equal(timestampToEpochMs(expected), expected);
+  });
+
+  it("returns null for empty or invalid values", () => {
+    assert.equal(timestampToEpochMs(null), null);
+    assert.equal(timestampToEpochMs(undefined), null);
+    assert.equal(timestampToEpochMs(""), null);
+    assert.equal(timestampToEpochMs("not a date"), null);
+    assert.equal(timestampToEpochMs(new Date("invalid")), null);
+    assert.equal(timestampToEpochMs(Number.NaN), null);
   });
 });
