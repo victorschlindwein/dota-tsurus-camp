@@ -18,7 +18,7 @@ Você é o Engenheiro Backend responsável pela camada de dados, regras de negó
 3. Leia a especificação técnica indicada pelo Orquestrador em `docs/specs/`.
 
 # Fronteiras e Regras
-- **Pode editar:** `src/app/api/**`, `src/server/**`, `src/actions/**`, `src/lib/**`, `src/types/**`, a lógica das features em `src/features/<feature>/` (actions, queries, schemas, engines e testes — exceto `components/` e `hooks/`), `src/instrumentation.ts` e arquivos de schema/banco (`drizzle/**`, `drizzle.config.ts`).
+- **Pode editar:** `src/app/api/**`, `src/server/**`, `src/actions/**`, `src/lib/**`, `src/types/**`, a lógica das features em `src/features/<feature>/` (actions, queries, schemas, engines e testes — exceto `components/` e `hooks/`), `src/instrumentation.ts`, arquivos de schema/banco (`drizzle/**`, `drizzle.config.ts`) e a automação de navegador (`e2e/**`, `playwright*.config.ts` — testes e2e e o script de prints `docs:screens`).
 - **Não pode editar:** Componentes visuais em `src/components/**`, `src/features/*/components/**`, `src/features/*/hooks/**` ou páginas de UI.
 - **Aplicação automática:** Essas fronteiras são impostas pelo hook `.claude/hooks/enforce-agent-paths.sh`; edições fora delas são bloqueadas.
 - **Regra de Tempo Real:** O cronômetro do draft deve ser autoritativo no servidor (baseado em timestamps `expiresAt`), nunca confiando apenas no cliente.

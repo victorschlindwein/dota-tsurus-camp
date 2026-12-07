@@ -10,6 +10,7 @@
     "format:check": "prettier --check .",
     "test": "node --test src/features/**/*.test.ts",
     "test:e2e": "playwright test",
+    "docs:screens": "playwright test -c playwright.docs.config.ts",
     "db:generate": "node --env-file-if-exists=.env.local ./node_modules/drizzle-kit/bin.cjs generate",
     "db:migrate": "node --env-file-if-exists=.env.local ./node_modules/drizzle-kit/bin.cjs migrate",
     "db:push": "node --env-file-if-exists=.env.local ./node_modules/drizzle-kit/bin.cjs push",
