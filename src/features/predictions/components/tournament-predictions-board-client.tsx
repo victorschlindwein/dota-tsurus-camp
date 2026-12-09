@@ -175,10 +175,10 @@ export function TournamentPredictionsBoardClient({
           {connectionStatus === "open" ? (
             <Badge variant="live">
               <Wifi className="h-3 w-3" aria-hidden="true" />
-              Bolão ao Vivo (SSE)
+              Bolão ao Vivo
             </Badge>
           ) : connectionStatus === "connecting" ? (
-            <Badge variant="sky">Conectando SSE...</Badge>
+            <Badge variant="sky">Conectando...</Badge>
           ) : (
             <Badge variant="dire">
               <WifiOff className="h-3 w-3" aria-hidden="true" />

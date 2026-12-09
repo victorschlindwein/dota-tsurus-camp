@@ -55,9 +55,8 @@ export function MockDraftLeaderboard({
           </h2>
           <p className="text-xs text-slate-400">
             Pontuação: 1 ponto para cada jogador previsto no mesmo time oficial.
-            Desempate: quem salvou a simulação mais cedo (
-            <code className="font-mono text-slate-300">createdAt ASC</code>).
-            Empates exatos mantêm a mesma posição.
+            Desempate: quem salvou a simulação primeiro. Empates exatos mantêm a
+            mesma posição.
           </p>
         </div>
 

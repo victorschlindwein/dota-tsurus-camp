@@ -136,7 +136,7 @@ export function CaptainDraftRoomClient({
               {connectionStatus === "open" ? (
                 <Badge variant="live">
                   <Wifi className="h-3 w-3" aria-hidden="true" />
-                  SSE Conectado
+                  Conectado
                 </Badge>
               ) : (
                 <Badge variant="dire">

@@ -135,7 +135,7 @@ Quando a Grande Final termina, o campeão ganha um destaque no topo da aba, e o 
 
 ### Bolão & Ranking
 
-Mostra as partidas abertas para palpite, a porcentagem de votos em cada time e o **ranking de quem mais acertou**. O ranking traz, para cada participante, os acertos, o total de palpites, o aproveitamento e o horário do último acerto. O visitante vê tudo, mas só quem tem login pode palpitar.
+Mostra as partidas abertas para palpite, a porcentagem de votos em cada time e o **ranking de quem mais acertou**. O ranking traz, para cada participante, os acertos, o total de palpites, o aproveitamento e o horário do último acerto. No empate em acertos, fica na frente quem chegou ao seu total de acertos primeiro. O visitante vê tudo, mas só quem tem login pode palpitar.
 
 ![Ranking de acertadores do bolão, com acertos, palpites e aproveitamento de cada participante](img/05-bolao.png)
 
@@ -200,7 +200,7 @@ Na aba **Bolão & Ranking**:
 2. Vote no time que você acha que vai vencer.
 3. Você pode **mudar o voto até a partida começar**. Depois disso, o palpite fica travado.
 
-Quando a partida é marcada como "Ao Vivo", o cartão dela passa a mostrar **"Palpites encerrados"**. Quando a partida termina, o ranking é atualizado sozinho. Em caso de empate, fica na frente **quem acertou primeiro**. A sua linha no ranking aparece destacada com a marca **"Você"**.
+Quando a partida é marcada como "Ao Vivo", o cartão dela passa a mostrar **"Palpites encerrados"**. Quando a partida termina, o ranking é atualizado sozinho. Em caso de empate em acertos, fica na frente **quem chegou ao seu total de acertos primeiro**. A sua linha no ranking aparece destacada com a marca **"Você"**.
 
 ![Ranking do bolão visto por um jogador logado, com a própria linha destacada](img/19-bolao-palpite.png)
 
@@ -319,17 +319,17 @@ Não é preciso esperar cada jogador fazer o vínculo sozinho. Se o jogador tive
 
 Na aba **Controle do Draft**:
 
-| Ação                           | Quando usar                                                                                             |
-| :----------------------------- | :------------------------------------------------------------------------------------------------------ |
-| **Iniciar Snake Draft**        | Dá a largada. O cronômetro do primeiro capitão começa a contar.                                         |
-| **Pausar / Retomar Draft**     | Um capitão caiu da call? Pause, resolva e retome.                                                       |
-| **Forçar Pick no Turno Atual** | Faz a escolha no lugar do capitão da vez (por exemplo, a pedido dele).                                  |
-| **Substituir Pick**            | Troca um jogador já escolhido por outro, para corrigir um engano.                                       |
-| **Desfazer Último Pick**       | Volta a última escolha para o pool. O draft fica pausado; retome quando estiver tudo certo.             |
-| **Aplicar Estado & Timer**     | Ajusta o tempo restante da vez atual ou muda o estado do draft (por exemplo, congelar o cronômetro).    |
-| **Desfazer e Reabrir Draft**   | Depois de o draft terminar, reabre a etapa (as partidas de grupo que ainda não começaram são apagadas). |
+| Ação                           | Quando usar                                                                                                                     |
+| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| **Iniciar Snake Draft**        | Dá a largada. O cronômetro do primeiro capitão começa a contar.                                                                 |
+| **Pausar / Retomar Draft**     | Um capitão caiu da call? Pause, resolva e retome.                                                                               |
+| **Forçar Pick no Turno Atual** | Faz a escolha no lugar do capitão da vez (por exemplo, a pedido dele).                                                          |
+| **Substituir Pick**            | Troca um jogador já escolhido por outro, para corrigir um engano.                                                               |
+| **Desfazer Último Pick**       | Volta a última escolha para o pool. O draft fica pausado; retome quando estiver tudo certo.                                     |
+| **Aplicar Estado & Timer**     | Ajusta o tempo restante da vez atual ou muda o estado do draft entre **Em andamento** e **Pausado** (que congela o cronômetro). |
+| **Desfazer e Reabrir Draft**   | Depois de o draft terminar, reabre a etapa (as partidas de grupo que ainda não começaram são apagadas).                         |
 
-O topo da aba mostra o estado atual do draft, de quem é a vez, a rodada e o cronômetro.
+O topo da aba mostra o estado atual do draft (**Aguardando início**, **Em andamento**, **Pausado** ou **Concluído**), de quem é a vez, a rodada e o cronômetro.
 
 ![Controle do draft em andamento, com a vez da Maré Itajaí, o cronômetro e as ações do administrador](img/16-admin-controle-draft.png)
 

@@ -414,10 +414,10 @@ export function CompetitionBoardClient({
           {connectionStatus === "open" ? (
             <Badge variant="live">
               <Wifi className="h-3 w-3" />
-              Placar ao Vivo (SSE)
+              Placar ao Vivo
             </Badge>
           ) : connectionStatus === "connecting" ? (
-            <Badge variant="sky">Conectando SSE...</Badge>
+            <Badge variant="sky">Conectando...</Badge>
           ) : (
             <Badge variant="dire">
               <WifiOff className="h-3 w-3" />
