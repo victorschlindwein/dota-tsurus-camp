@@ -168,7 +168,7 @@ export function LiveDraftBoardClient({
                   Tempo Real Conectado
                 </Badge>
               ) : connectionStatus === "connecting" ? (
-                <Badge variant="sky">Conectando SSE...</Badge>
+                <Badge variant="sky">Conectando...</Badge>
               ) : (
                 <Badge variant="dire">
                   <WifiOff className="h-3 w-3" aria-hidden="true" />

@@ -42,6 +42,7 @@ import {
 } from "@/features/tournament/tournament-actions";
 import { useTournamentStream } from "@/features/draft/hooks/use-tournament-stream";
 import { useServerCountdown } from "@/features/draft/hooks/use-server-countdown";
+import { DRAFT_SESSION_STATE_LABEL } from "@/features/draft/components/draft-session-state-label";
 import { RosterManagerClient } from "@/features/roster/components/roster-manager-client";
 import { MatchResultFormClient } from "@/features/match/components/match-result-form-client";
 import { TournamentStatusBadge } from "./tournament-status-badge";
@@ -365,7 +366,7 @@ export function AdminTournamentPanelClient({
       }
       setFeedback({
         type: "ok",
-        text: "Último pick revertido. Sessão colocada em PAUSED para segurança.",
+        text: "Último pick revertido. O draft foi pausado por segurança.",
       });
     });
   };
@@ -387,7 +388,7 @@ export function AdminTournamentPanelClient({
       setReplaceNewPlayerId("");
       setFeedback({
         type: "ok",
-        text: "Pick substituído com sucesso e propagado via SSE.",
+        text: "Pick substituído com sucesso e atualizado para todos em tempo real.",
       });
     });
   };
@@ -410,7 +411,7 @@ export function AdminTournamentPanelClient({
               {connectionStatus === "open" ? (
                 <Badge variant="live">
                   <Wifi className="h-3 w-3" />
-                  SSE Sincronizado
+                  Sincronizado
                 </Badge>
               ) : (
                 <Badge variant="dire">
@@ -822,7 +823,11 @@ export function AdminTournamentPanelClient({
                 <p className="text-xs text-slate-400">
                   Estado atual:{" "}
                   <strong className="text-white">
-                    {draftSession?.state ?? "PENDING"}
+                    {
+                      DRAFT_SESSION_STATE_LABEL[
+                        draftSession?.state ?? "PENDING"
+                      ]
+                    }
                   </strong>
                   {activeDraftTeam
                     ? ` • Vez de [${activeDraftTeam.tag}] ${activeDraftTeam.name} (Rodada ${draftSession?.currentRound})`
@@ -951,8 +956,8 @@ export function AdminTournamentPanelClient({
                       }
                       className="h-9 w-full rounded-lg border border-slate-700 bg-[#090d16] px-3 text-sm text-white"
                     >
-                      <option value="ACTIVE">ACTIVE (Rodando)</option>
-                      <option value="PAUSED">PAUSED (Congelado)</option>
+                      <option value="ACTIVE">Em andamento (rodando)</option>
+                      <option value="PAUSED">Pausado (congelado)</option>
                     </select>
                   </div>
                   <div className="space-y-1">
@@ -1108,7 +1113,7 @@ export function AdminTournamentPanelClient({
       <ConfirmDialog
         open={confirmRevertDraftOpen}
         title="Reabrir Snake Draft?"
-        description="O draft já foi concluído e as partidas da Fase de Grupos foram geradas. Desfazer o último pick apagará as partidas de grupo ainda não iniciadas e retornará o torneio para DRAFT_ACTIVE (em estado PAUSED)."
+        description="O draft já foi concluído e as partidas da Fase de Grupos foram geradas. Desfazer o último pick apagará as partidas de grupo ainda não iniciadas e retornará o torneio para o Draft ao Vivo, com o draft pausado."
         confirmLabel="Desfazer e Reabrir Draft"
         confirmVariant="danger"
         loading={isPending}

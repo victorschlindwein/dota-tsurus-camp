@@ -56,12 +56,8 @@ export function PredictionLeaderboard({
             Ranking de Acertadores (Bolão)
           </h2>
           <p className="text-xs text-slate-400">
-            Desempate: maior nº de acertos → quem registrou o último voto
-            certeiro mais cedo (
-            <code className="font-mono text-slate-300">
-              lastCorrectVoteAt ASC
-            </code>
-            ). Empates exatos mantêm a mesma posição.
+            Desempate: maior nº de acertos → quem chegou ao seu total de acertos
+            primeiro. Empates exatos mantêm a mesma posição.
           </p>
         </div>
 

@@ -221,11 +221,15 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
     await slowExpect(
       cap1Page.getByText("É A SUA VEZ DE ESCOLHER!"),
     ).toBeVisible();
-    await slowExpect(cap1Page.getByText("SSE Conectado")).toBeVisible();
+    await slowExpect(
+      cap1Page.getByText("Conectado", { exact: true }),
+    ).toBeVisible();
     await slowExpect(
       cap2Page.getByText(/Aguardando escolha de/i),
     ).toBeVisible();
-    await slowExpect(cap2Page.getByText("SSE Conectado")).toBeVisible();
+    await slowExpect(
+      cap2Page.getByText("Conectado", { exact: true }),
+    ).toBeVisible();
     await slowExpect(observerPage.getByText("Modo Observador")).toBeVisible();
     await slowExpect(
       observerPage.getByText("Tempo Real Conectado"),
@@ -374,8 +378,12 @@ test.describe("Fluxo Completo de Campeonato (N=4), Isolamento de Capitães e Por
       }
     }
 
-    // Confirmar transição automática para GROUP_STAGE (COMPLETED)
-    await slowExpect(adminPage.getByText("COMPLETED")).toBeVisible();
+    // Confirmar transição automática para GROUP_STAGE (draft Concluído)
+    await slowExpect(
+      adminPage
+        .locator("p", { hasText: "Estado atual:" })
+        .getByText("Concluído", { exact: true }),
+    ).toBeVisible();
     await slowExpect(
       adminPage.locator("section").first().getByText("Fase de Grupos"),
     ).toBeVisible();
