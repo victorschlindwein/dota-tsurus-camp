@@ -46,6 +46,13 @@ O **dota-tsurus-camp** centraliza todo o ciclo do campeonato em uma única aplic
 - **Controle Total de Partidas e Fases:** lançar placares, kills e W.O., forçar vencedor, reverter partidas finalizadas (com cascata controlada no chaveamento), resolver empates manuais e avançar/reverter fases.
 - **Gestão de Usuários (`/admin/users`):** criar contas, definir papéis (`ADMIN`, `CAPTAIN`, `MEMBER`), ativar/desativar acessos, resetar senhas (revogando sessões anteriores) e vincular usuários a jogadores ou capitães de times.
 
+### 5. Agendamento e Sala Automática no Dota 2 (Spec 09)
+
+- **Agenda por jogo:** cada série (`Md1`/`Md2`/`Md3`/`Md5`) é agendada jogo a jogo, no horário de Brasília; o Jogo 1 tem data e hora e os seguintes acontecem "logo após o jogo anterior" ou em data/horário específico.
+- **Bot de sala** (serviço Go separado em `bot/`; por enquanto só a prova de conceito da Fase 0, ver [`bot/README.md`](bot/README.md)): cria a lobby privada em Captains Mode antes de cada jogo, convida os 10 jogadores pela Steam cadastrada, confere os lados, inicia a partida com o `!pdg` dos dois capitães, aplica W.O. automático por jogo após a tolerância e envia vencedor, kills e duração ao site (`POST /api/internal/bot/game-sync`).
+- **Painel do admin:** indicador online/offline do bot, status ao vivo de cada jogo e ações de recuperação (criar/cancelar/recriar sala, reenviar convites, forçar início, informar match id, lançar resultado ou W.O. por jogo, desfazer W.O.).
+- Detalhes em [`docs/specs/09-bot-lobby-dota2.md`](docs/specs/09-bot-lobby-dota2.md).
+
 ---
 
 ## Perfis de Acesso (RBAC)
