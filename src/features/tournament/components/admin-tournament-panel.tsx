@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getAdminTournamentPanelData } from "@/features/tournament/tournament-queries";
+import { getTournamentBotLobbyConfig } from "@/features/match/match-queries";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminRestrictedNotice } from "./admin-tournament-index";
 import { AdminTournamentPanelClient } from "./admin-tournament-panel-client";
@@ -15,11 +16,15 @@ export async function AdminTournamentPanel({ slug }: { slug: string }) {
   if (!data.snapshot) {
     notFound();
   }
+  const botLobbyConfig = await getTournamentBotLobbyConfig(
+    data.snapshot.tournament.id,
+  );
 
   return (
     <AdminTournamentPanelClient
       initialSnapshot={data.snapshot}
       initialPreconditions={data.draftPreconditions}
+      initialBotLobbyConfig={botLobbyConfig}
     />
   );
 }

@@ -45,13 +45,19 @@ import { useServerCountdown } from "@/features/draft/hooks/use-server-countdown"
 import { DRAFT_SESSION_STATE_LABEL } from "@/features/draft/components/draft-session-state-label";
 import { RosterManagerClient } from "@/features/roster/components/roster-manager-client";
 import { MatchResultFormClient } from "@/features/match/components/match-result-form-client";
+import { BotLobbyConfigCardClient } from "@/features/match/components/bot-lobby-config-card-client";
 import { TournamentStatusBadge } from "./tournament-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn, formatPlayerRolesText } from "@/lib/utils";
 import type { DraftPreconditionResult } from "@/features/draft/draft-engine";
-import type { GroupSeriesBestOf, PlayoffSeriesBestOf } from "@/types/domain";
+import type {
+  BOT_LOBBY_CONFIG_DEFAULTS,
+  BotLobbyConfig,
+  GroupSeriesBestOf,
+  PlayoffSeriesBestOf,
+} from "@/types/domain";
 import type { TournamentSnapshotDTO } from "@/types/realtime";
 
 type AdminTab = "overview" | "roster" | "draft" | "matches";
@@ -105,15 +111,20 @@ function computeLivePreconditions(
 export function AdminTournamentPanelClient({
   initialSnapshot,
   initialPreconditions,
+  initialBotLobbyConfig,
 }: {
   initialSnapshot: TournamentSnapshotDTO;
   initialPreconditions: DraftPreconditionResult | null;
+  initialBotLobbyConfig: BotLobbyConfig & typeof BOT_LOBBY_CONFIG_DEFAULTS;
 }) {
   const { snapshot, connectionStatus, clockOffsetMs, resync } =
     useTournamentStream(initialSnapshot.tournament.slug, initialSnapshot);
 
   const countdown = useServerCountdown(snapshot.draftSession, clockOffsetMs);
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [botLeadMinutes, setBotLeadMinutes] = useState(
+    initialBotLobbyConfig.leadMinutes,
+  );
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<{
     type: "ok" | "error";
@@ -647,6 +658,12 @@ export function AdminTournamentPanelClient({
             </Button>
           </form>
 
+          <BotLobbyConfigCardClient
+            tournamentId={tournament.id}
+            initialConfig={initialBotLobbyConfig}
+            onSaved={(cfg) => setBotLeadMinutes(cfg.leadMinutes)}
+          />
+
           {/* Transição de Fases & Desempate Manual */}
           <section className="rounded-xl border border-slate-800 bg-[#0e1522] p-5 space-y-4">
             <h2 className="text-base font-bold text-white">
@@ -1106,6 +1123,8 @@ export function AdminTournamentPanelClient({
           tournamentStatus={tournament.status}
           teams={snapshot.teams}
           matches={snapshot.matches}
+          leadMinutes={botLeadMinutes}
+          clockOffsetMs={clockOffsetMs}
         />
       ) : null}
 

@@ -5,21 +5,12 @@ import { Award, Clock, Trophy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { UserRoleBadge } from "@/features/auth/components/user-role-badge";
 import type { PredictionLeaderboardRowDTO } from "@/features/predictions/prediction-utils";
+import { formatSaoPaulo } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
-
-const LEADERBOARD_DATE_FORMATTER = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-  timeZone: "America/Sao_Paulo",
-});
 
 function formatLastCorrectVote(timestampMs: number | null): string {
   if (timestampMs === null) return "—";
-  return LEADERBOARD_DATE_FORMATTER.format(new Date(timestampMs));
+  return formatSaoPaulo(timestampMs, "short-seconds");
 }
 
 function getAccuracyPercentage(correct: number, total: number): number {

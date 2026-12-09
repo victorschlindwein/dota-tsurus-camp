@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { MatchStage, TeamDTO } from "@/types/domain";
 import type { MatchDTO, TournamentSnapshotDTO } from "@/types/realtime";
+import { MatchSeriesSchedule } from "@/features/match/components/match-series-schedule";
 import { MatchPredictionWidget } from "./match-prediction-widget";
 import { PredictionLeaderboard } from "./prediction-leaderboard";
 
@@ -411,6 +412,8 @@ function PredictionMatchCard({
           </span>
         </div>
       </div>
+
+      <MatchSeriesSchedule match={match} tagA={teamA?.tag} tagB={teamB?.tag} />
 
       <MatchPredictionWidget
         slug={slug}
