@@ -43,6 +43,13 @@
       "when": 1796139797144,
       "tag": "0005_huge_dazzler",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796783243707,
+      "tag": "0006_bot_lobby",
+      "breakpoints": true
     }
   ]
 }

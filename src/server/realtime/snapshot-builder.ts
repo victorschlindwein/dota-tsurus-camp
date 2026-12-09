@@ -3,6 +3,7 @@ import { db, type DbExecutor } from "@/server/db/client";
 import {
   draftPicks,
   draftSessions,
+  matchGames,
   matches,
   players,
   teams,
@@ -14,16 +15,21 @@ import { resolveEffectivePlayerSteamFields } from "@/features/steam/steam-utils"
 import { isValidPlayerRole, normalizePlayerRoles } from "@/lib/utils";
 import { buildPickOrderTeamIds } from "@/features/draft/draft-engine";
 import { computeGroupStandings } from "@/features/tournament/standings-engine";
-import type {
-  DraftSessionState,
-  MatchStage,
-  MatchStatus,
-  PickSource,
-  PlayerDTO,
-  PlayerRole,
-  PlayerStatus,
-  TeamDTO,
-  TournamentStatus,
+import {
+  buildSeriesGamesView,
+  type MatchGameRow,
+} from "@/features/match/match-game-dto";
+import {
+  BOT_LOBBY_CONFIG_DEFAULTS,
+  type DraftSessionState,
+  type MatchStage,
+  type MatchStatus,
+  type PickSource,
+  type PlayerDTO,
+  type PlayerRole,
+  type PlayerStatus,
+  type TeamDTO,
+  type TournamentStatus,
 } from "@/types/domain";
 import type {
   DraftPickDTO,
@@ -259,29 +265,64 @@ export async function getTournamentMatchesPublic(
     .where(eq(matches.tournamentId, tournamentId))
     .orderBy(asc(matches.roundNumber), asc(matches.matchOrder));
 
-  return rows.map((m) => ({
-    id: m.id,
-    stage: m.stage as MatchStage,
-    bracketSlot: m.bracketSlot,
-    roundNumber: m.roundNumber,
-    matchOrder: m.matchOrder,
-    bestOf: m.bestOf,
-    teamAId: m.teamAId,
-    teamBId: m.teamBId,
-    scoreTeamA: m.scoreTeamA,
-    scoreTeamB: m.scoreTeamB,
-    killsTeamA: m.killsTeamA,
-    killsTeamB: m.killsTeamB,
-    isWalkover: m.isWalkover,
-    winnerTeamId: m.winnerTeamId,
-    loserTeamId: m.loserTeamId,
-    status: m.status as MatchStatus,
-    nextWinnerMatchId: m.nextWinnerMatchId,
-    nextWinnerSlot: m.nextWinnerSlot as "A" | "B" | null,
-    nextLoserMatchId: m.nextLoserMatchId,
-    nextLoserSlot: m.nextLoserSlot as "A" | "B" | null,
-    finishedAt: m.finishedAt,
-  }));
+  // Spec 09: agenda e estado de cada jogo da série (sem senha/logs).
+  const gameRows = await executor
+    .select()
+    .from(matchGames)
+    .where(eq(matchGames.tournamentId, tournamentId))
+    .orderBy(asc(matchGames.matchId), asc(matchGames.gameNumber));
+  const gamesByMatch = new Map<string, MatchGameRow[]>();
+  for (const g of gameRows) {
+    const list = gamesByMatch.get(g.matchId);
+    if (list) list.push(g);
+    else gamesByMatch.set(g.matchId, [g]);
+  }
+  let leadMinutes = BOT_LOBBY_CONFIG_DEFAULTS.leadMinutes;
+  if (gameRows.length > 0) {
+    const [t] = await executor
+      .select({ botLobbyConfig: tournaments.botLobbyConfig })
+      .from(tournaments)
+      .where(eq(tournaments.id, tournamentId))
+      .limit(1);
+    leadMinutes = t?.botLobbyConfig?.leadMinutes ?? leadMinutes;
+  }
+  const now = Date.now();
+
+  return rows.map((m) => {
+    const status = m.status as MatchStatus;
+    const view = buildSeriesGamesView(gamesByMatch.get(m.id) ?? [], status, {
+      now,
+      leadMinutes,
+      seriesBotEnabled: m.botEnabled,
+    });
+    return {
+      id: m.id,
+      stage: m.stage as MatchStage,
+      bracketSlot: m.bracketSlot,
+      roundNumber: m.roundNumber,
+      matchOrder: m.matchOrder,
+      bestOf: m.bestOf,
+      teamAId: m.teamAId,
+      teamBId: m.teamBId,
+      scoreTeamA: m.scoreTeamA,
+      scoreTeamB: m.scoreTeamB,
+      killsTeamA: m.killsTeamA,
+      killsTeamB: m.killsTeamB,
+      isWalkover: m.isWalkover,
+      winnerTeamId: m.winnerTeamId,
+      loserTeamId: m.loserTeamId,
+      status,
+      nextWinnerMatchId: m.nextWinnerMatchId,
+      nextWinnerSlot: m.nextWinnerSlot as "A" | "B" | null,
+      nextLoserMatchId: m.nextLoserMatchId,
+      nextLoserSlot: m.nextLoserSlot as "A" | "B" | null,
+      finishedAt: m.finishedAt,
+      scheduledAt: m.scheduledAt ? m.scheduledAt.getTime() : null,
+      botEnabled: m.botEnabled,
+      games: view.games,
+      nextGame: view.nextGame,
+    };
+  });
 }
 
 export async function buildTournamentSnapshotById(
@@ -385,6 +426,10 @@ type EventPayloadWithoutHeader =
     >
   | Omit<
       Extract<TournamentLiveEvent, { type: "match_updated" }>,
+      "seq" | "serverTime" | "tournamentId"
+    >
+  | Omit<
+      Extract<TournamentLiveEvent, { type: "match_game_updated" }>,
       "seq" | "serverTime" | "tournamentId"
     >
   | Omit<
