@@ -16,6 +16,8 @@ declare global {
       QSTASH_CURRENT_SIGNING_KEY?: string;
       QSTASH_NEXT_SIGNING_KEY?: string;
       STEAM_WEB_API_KEY?: string;
+      /** Spec 09 — token Bearer do bot de sala para `/api/internal/bot/*`. */
+      BOT_INTERNAL_TOKEN?: string;
       NEXT_PUBLIC_APP_URL?: string;
       SEED_ADMIN_USERNAME?: string;
       SEED_ADMIN_PASSWORD?: string;

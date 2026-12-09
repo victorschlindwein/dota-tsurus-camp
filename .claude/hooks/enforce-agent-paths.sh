@@ -39,8 +39,9 @@ case "$agent" in
       src/features/*/*) exit 0 ;;
       src/instrumentation.ts | drizzle/* | drizzle.config.ts) exit 0 ;;
       e2e/* | playwright*.config.ts) exit 0 ;;
+      bot/*) exit 0 ;;
     esac
-    deny "Permitido: src/app/api, src/server, src/actions, src/lib, src/types, src/features/* (exceto components/ e hooks/), src/instrumentation.ts, drizzle/, drizzle.config.ts, e2e/ e playwright*.config.ts."
+    deny "Permitido: src/app/api, src/server, src/actions, src/lib, src/types, src/features/* (exceto components/ e hooks/), src/instrumentation.ts, drizzle/, drizzle.config.ts, e2e/, playwright*.config.ts e bot/ (serviço Go do bot de sala)."
     ;;
 
   frontend-engineer)

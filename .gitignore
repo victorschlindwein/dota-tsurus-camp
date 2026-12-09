@@ -9,3 +9,8 @@ data/
 .env*
 playwright-report/
 test-results/
+
+# Bot Go (Spec 09): credenciais locais nunca entram no git
+bot/.env
+bot/.env.*
+!bot/.env.example

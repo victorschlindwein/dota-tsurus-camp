@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -14,7 +15,12 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
-import type { PlayerRole } from "../../types/domain.ts";
+import type {
+  BotLobbyConfig,
+  LobbyMemberStatus,
+  PlayerRole,
+  RosterSnapshot,
+} from "../../types/domain.ts";
 import type { TournamentLiveEvent } from "../../types/realtime.ts";
 
 export const tournamentStatusEnum = pgEnum("tournament_status", [
@@ -64,6 +70,51 @@ export const matchStatusEnum = pgEnum("match_status", [
 ]);
 
 export const bracketSlotSideEnum = pgEnum("bracket_slot_side", ["A", "B"]);
+
+// Spec 09 — bot de sala (lobby) do Dota 2.
+export const matchGameStatusEnum = pgEnum("match_game_status", [
+  "SCHEDULED",
+  "CREATING_LOBBY",
+  "WAITING_PLAYERS",
+  "WAITING_PDG",
+  "COUNTDOWN",
+  "IN_PROGRESS",
+  "RESULT_PENDING",
+  "FINISHED",
+  "CANCELLED",
+  "ERROR",
+]);
+
+export const matchGameStatsStatusEnum = pgEnum("match_game_stats_status", [
+  "NONE",
+  "PENDING",
+  "OK",
+  "PARTIAL",
+  "FAILED",
+]);
+
+export const matchGameResultSourceEnum = pgEnum("match_game_result_source", [
+  "BOT_LOBBY",
+  "BOT_WALKOVER",
+  "OPENDOTA",
+  "STEAM_GC",
+  "STEAM_WEB_API",
+  "ADMIN_MANUAL",
+]);
+
+export const lobbySideEnum = pgEnum("lobby_side", ["RADIANT", "DIRE"]);
+
+export const matchGameScheduleModeEnum = pgEnum("match_game_schedule_mode", [
+  "AT_TIME",
+  "AFTER_PREVIOUS",
+]);
+
+export const botCommandEnum = pgEnum("bot_command", [
+  "CANCEL",
+  "FORCE_START",
+  "REINVITE",
+  "FETCH_RESULT",
+]);
 
 export const users = pgTable("users", {
   id: text("id").primaryKey(),
@@ -115,6 +166,10 @@ export const tournaments = pgTable(
     groupBestOf: integer("group_best_of").notNull().default(1),
     playoffBestOf: integer("playoff_best_of").notNull().default(3),
     grandFinalBestOf: integer("grand_final_best_of").notNull().default(3),
+    botLobbyConfig: jsonb("bot_lobby_config")
+      .$type<BotLobbyConfig>()
+      .notNull()
+      .default({}),
     version: integer("version").notNull().default(1),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
@@ -335,9 +390,21 @@ export const matches = pgTable(
     nextLoserMatchId: text("next_loser_match_id"),
     nextLoserSlot: bracketSlotSideEnum("next_loser_slot"),
     finishedAt: bigint("finished_at", { mode: "number" }),
+    scheduledAt: timestamp("scheduled_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+    botEnabled: boolean("bot_enabled").notNull().default(false),
+    scheduledBy: text("scheduled_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: bigint("updated_at", { mode: "number" }),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    index("idx_matches_scheduled_at")
+      .on(table.scheduledAt)
+      .where(sql`${table.scheduledAt} IS NOT NULL`),
     uniqueIndex("uq_matches_tournament_slot").on(
       table.tournamentId,
       table.bracketSlot,
@@ -482,5 +549,231 @@ export const draftSimulationPicks = pgTable(
       table.playerId,
     ),
     index("idx_draft_simulation_picks_sim").on(table.simulationId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Spec 09 — Bot de sala do Dota 2
+// ---------------------------------------------------------------------------
+
+const tstz = (name: string) =>
+  timestamp(name, { withTimezone: true, mode: "date" });
+
+export const matchGames = pgTable(
+  "match_games",
+  {
+    id: text("id").primaryKey(),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => matches.id, { onDelete: "cascade" }),
+    gameNumber: integer("game_number").notNull(),
+    scheduledAt: tstz("scheduled_at"),
+    scheduleMode: matchGameScheduleModeEnum("schedule_mode")
+      .notNull()
+      .default("AFTER_PREVIOUS"),
+    lobbyRequestedAt: tstz("lobby_requested_at"),
+    botEnabled: boolean("bot_enabled").notNull().default(true),
+    teamALobbySide: lobbySideEnum("team_a_lobby_side")
+      .notNull()
+      .default("RADIANT"),
+    status: matchGameStatusEnum("status").notNull().default("SCHEDULED"),
+    statusReason: text("status_reason"),
+    botAccountId: text("bot_account_id").references(
+      (): AnyPgColumn => botAccounts.id,
+    ),
+    claimAttempt: integer("claim_attempt").notNull().default(0),
+    rosterSnapshot: jsonb("roster_snapshot").$type<RosterSnapshot>(),
+    lobbyId: text("lobby_id"),
+    lobbyName: text("lobby_name"),
+    lobbyPassword: text("lobby_password"),
+    lobbyMembers: jsonb("lobby_members").$type<LobbyMemberStatus[]>(),
+    pdgTeamAAt: tstz("pdg_team_a_at"),
+    pdgTeamBAt: tstz("pdg_team_b_at"),
+    countdownEndsAt: tstz("countdown_ends_at"),
+    lobbyCreatedAt: tstz("lobby_created_at"),
+    walkoverDeadlineAt: tstz("walkover_deadline_at"),
+    observationContinuous: boolean("observation_continuous")
+      .notNull()
+      .default(false),
+    observationBrokenReason: text("observation_broken_reason"),
+    readyAt: tstz("ready_at"),
+    launchedAt: tstz("launched_at"),
+    endedAt: tstz("ended_at"),
+    noShowAlertedAt: tstz("no_show_alerted_at"),
+    dotaMatchId: text("dota_match_id"),
+    radiantTeamId: text("radiant_team_id").references(() => teams.id),
+    winnerTeamId: text("winner_team_id").references(() => teams.id),
+    isWalkover: boolean("is_walkover").notNull().default(false),
+    radiantWin: boolean("radiant_win"),
+    durationSeconds: integer("duration_seconds"),
+    killsTeamA: integer("kills_team_a"),
+    killsTeamB: integer("kills_team_b"),
+    resultSource: matchGameResultSourceEnum("result_source"),
+    lobbyOutcome: integer("lobby_outcome"),
+    statsStatus: matchGameStatsStatusEnum("stats_status")
+      .notNull()
+      .default("NONE"),
+    statsAttempts: integer("stats_attempts").notNull().default(0),
+    statsNextAttemptAt: tstz("stats_next_attempt_at"),
+    statsFetchedAt: tstz("stats_fetched_at"),
+    seriesAppliedAt: tstz("series_applied_at"),
+    siteSyncPending: boolean("site_sync_pending").notNull().default(false),
+    lastErrorCode: text("last_error_code"),
+    lastErrorMessage: text("last_error_message"),
+    version: integer("version").notNull().default(1),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_match_games_match_number").on(
+      table.matchId,
+      table.gameNumber,
+    ),
+    uniqueIndex("uq_match_games_dota_match_id")
+      .on(table.dotaMatchId)
+      .where(sql`${table.dotaMatchId} IS NOT NULL`),
+    uniqueIndex("uq_match_games_active_account")
+      .on(table.botAccountId)
+      .where(
+        sql`${table.status} IN ('CREATING_LOBBY', 'WAITING_PLAYERS', 'WAITING_PDG', 'COUNTDOWN', 'IN_PROGRESS')`,
+      ),
+    index("idx_match_games_claim")
+      .on(table.status, table.scheduledAt)
+      .where(sql`${table.status} = 'SCHEDULED' AND ${table.botEnabled}`),
+    index("idx_match_games_stats").on(
+      table.statsStatus,
+      table.statsNextAttemptAt,
+    ),
+    index("idx_match_games_tournament").on(table.tournamentId),
+    check("chk_match_games_number", sql`${table.gameNumber} BETWEEN 1 AND 5`),
+    check(
+      "chk_match_games_first_at_time",
+      sql`${table.gameNumber} > 1 OR ${table.scheduleMode} = 'AT_TIME'`,
+    ),
+    check(
+      "chk_match_games_winner_finished",
+      sql`${table.status} <> 'FINISHED' OR ${table.winnerTeamId} IS NOT NULL`,
+    ),
+    check(
+      "chk_match_games_walkover",
+      sql`${table.isWalkover} = false OR (${table.status} = 'FINISHED' AND ${table.killsTeamA} = 0 AND ${table.killsTeamB} = 0 AND ${table.durationSeconds} IS NULL)`,
+    ),
+  ],
+);
+
+/** Estatísticas por jogador por jogo (Fase 2 — não preenchida no MVP). */
+export const matchGamePlayerStats = pgTable(
+  "match_game_player_stats",
+  {
+    id: serial("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => matchGames.id, { onDelete: "cascade" }),
+    tournamentId: text("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id),
+    playerId: text("player_id").references(() => players.id, {
+      onDelete: "set null",
+    }),
+    steamAccountId32: bigint("steam_account_id32", { mode: "number" }),
+    isRadiant: boolean("is_radiant").notNull(),
+    playerSlot: integer("player_slot").notNull(),
+    heroId: integer("hero_id").notNull(),
+    kills: integer("kills").notNull(),
+    deaths: integer("deaths").notNull(),
+    assists: integer("assists").notNull(),
+    lastHits: integer("last_hits"),
+    denies: integer("denies"),
+    goldPerMin: integer("gold_per_min"),
+    xpPerMin: integer("xp_per_min"),
+    heroDamage: integer("hero_damage"),
+    towerDamage: integer("tower_damage"),
+    heroHealing: integer("hero_healing"),
+    netWorth: integer("net_worth"),
+    level: integer("level"),
+    items: jsonb("items").$type<number[]>(),
+    source: matchGameResultSourceEnum("source").notNull(),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_match_game_player_stats_slot").on(
+      table.gameId,
+      table.playerSlot,
+    ),
+    uniqueIndex("uq_match_game_player_stats_player")
+      .on(table.gameId, table.playerId)
+      .where(sql`${table.playerId} IS NOT NULL`),
+    index("idx_match_game_player_stats_tournament").on(table.tournamentId),
+  ],
+);
+
+/** Pool de contas do bot (MVP: uma linha `main`). Sem credenciais. */
+export const botAccounts = pgTable("bot_accounts", {
+  id: text("id").primaryKey(),
+  steamId64: varchar("steam_id64", { length: 20 }),
+  personaName: text("persona_name"),
+  isEnabled: boolean("is_enabled").notNull().default(true),
+  state: text("state").notNull().default("OFFLINE"),
+  currentGameId: text("current_game_id").references(
+    (): AnyPgColumn => matchGames.id,
+    { onDelete: "set null" },
+  ),
+  leaseOwner: text("lease_owner"),
+  leaseExpiresAt: tstz("lease_expires_at"),
+  lastHeartbeatAt: tstz("last_heartbeat_at"),
+  botVersion: text("bot_version"),
+  updatedAt: tstz("updated_at").notNull().defaultNow(),
+});
+
+/** Comandos do admin para o bot (o site insere; o bot consome). */
+export const matchGameCommands = pgTable(
+  "match_game_commands",
+  {
+    id: serial("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => matchGames.id, { onDelete: "cascade" }),
+    command: botCommandEnum("command").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    requestedBy: text("requested_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    consumedAt: tstz("consumed_at"),
+    result: text("result"),
+  },
+  (table) => [
+    index("idx_match_game_commands_pending")
+      .on(table.gameId, table.createdAt)
+      .where(sql`${table.consumedAt} IS NULL`),
+  ],
+);
+
+/** Linha do tempo/auditoria do jogo (exibida só ao admin). */
+export const matchGameLogs = pgTable(
+  "match_game_logs",
+  {
+    id: serial("id").primaryKey(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => matchGames.id, { onDelete: "cascade" }),
+    level: text("level").notNull(),
+    code: text("code").notNull(),
+    message: text("message").notNull(),
+    steamId64: varchar("steam_id64", { length: 20 }),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_match_game_logs_game_created").on(table.gameId, table.createdAt),
+    check(
+      "chk_match_game_logs_level",
+      sql`${table.level} IN ('INFO', 'WARN', 'ERROR')`,
+    ),
   ],
 );

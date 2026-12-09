@@ -7,6 +7,7 @@ import type {
   DraftChatMessageDTO,
   DraftPickDTO,
   MatchDTO,
+  MatchGamePublicDTO,
   TournamentLiveEvent,
   TournamentSnapshotDTO,
 } from "@/types/realtime";
@@ -141,6 +142,12 @@ function reduceSnapshotEvent(
         hasUnresolvedTie: payload.hasUnresolvedTie,
       };
 
+    case "match_game_updated":
+      return {
+        ...prev,
+        matches: mergeMatches(prev.matches, [payload.match]),
+      };
+
     case "tournament_phase_changed":
       return {
         ...prev,
@@ -162,11 +169,18 @@ function reduceSnapshotEvent(
     case "DRAFT_CHAT_MESSAGE":
     case "heartbeat":
       return prev;
+
+    default:
+      // Tipo de evento desconhecido (servidor mais novo que o cliente):
+      // mantém o estado atual em vez de devolver `undefined`.
+      return prev;
   }
 }
 
 export interface UseTournamentStreamOptions {
   onMatchUpdated?: () => void;
+  /** Spec 09 — um jogo da série mudou (estado da sala, agenda, resultado). */
+  onMatchGameUpdated?: (game: MatchGamePublicDTO, match: MatchDTO) => void;
   onDraftUpdated?: () => void;
 }
 
@@ -201,6 +215,7 @@ export function useTournamentStream(
   );
   const onMatchUpdatedRef = useRef(options?.onMatchUpdated);
   const onDraftUpdatedRef = useRef(options?.onDraftUpdated);
+  const onMatchGameUpdatedRef = useRef(options?.onMatchGameUpdated);
 
   useEffect(() => {
     onMatchUpdatedRef.current = options?.onMatchUpdated;
@@ -209,6 +224,10 @@ export function useTournamentStream(
   useEffect(() => {
     onDraftUpdatedRef.current = options?.onDraftUpdated;
   }, [options?.onDraftUpdated]);
+
+  useEffect(() => {
+    onMatchGameUpdatedRef.current = options?.onMatchGameUpdated;
+  }, [options?.onMatchGameUpdated]);
 
   const resync = useCallback(() => {
     lastSeqRef.current = 0;
@@ -270,6 +289,10 @@ export function useTournamentStream(
         setLastChatMessage(payload.message);
       } else if (payload.type === "match_updated") {
         onMatchUpdatedRef.current?.();
+      } else if (payload.type === "match_game_updated") {
+        // Eventos frequentes (presença na sala etc.): callback próprio para
+        // não disparar recargas pesadas (ex.: ranking do bolão) a cada um.
+        onMatchGameUpdatedRef.current?.(payload.game, payload.match);
       }
 
       setSnapshot((prev) => reduceSnapshotEvent(prev, payload));

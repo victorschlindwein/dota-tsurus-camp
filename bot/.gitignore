@@ -1,0 +1,7 @@
+# Credenciais locais da Fase 0 (o .gitignore da raiz também cobre).
+.env
+.env.*
+!.env.example
+# Binários de build local
+/poc
+/tsurus-bot

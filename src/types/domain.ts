@@ -118,3 +118,117 @@ export interface TournamentSummaryDTO {
   createdAt: number;
   updatedAt: number;
 }
+
+// ---------------------------------------------------------------------------
+// Spec 09 — Bot de sala do Dota 2
+// ---------------------------------------------------------------------------
+
+export type MatchGameStatus =
+  | "SCHEDULED"
+  | "CREATING_LOBBY"
+  | "WAITING_PLAYERS"
+  | "WAITING_PDG"
+  | "COUNTDOWN"
+  | "IN_PROGRESS"
+  | "RESULT_PENDING"
+  | "FINISHED"
+  | "CANCELLED"
+  | "ERROR";
+
+/** Estados em que o bot mantém uma sala aberta (1 conta = 1 sala por vez). */
+export const MATCH_GAME_ACTIVE_LOBBY_STATUSES: readonly MatchGameStatus[] = [
+  "CREATING_LOBBY",
+  "WAITING_PLAYERS",
+  "WAITING_PDG",
+  "COUNTDOWN",
+  "IN_PROGRESS",
+] as const;
+
+export type MatchGameStatsStatus =
+  "NONE" | "PENDING" | "OK" | "PARTIAL" | "FAILED";
+
+export type MatchGameResultSource =
+  | "BOT_LOBBY"
+  | "BOT_WALKOVER"
+  | "OPENDOTA"
+  | "STEAM_GC"
+  | "STEAM_WEB_API"
+  | "ADMIN_MANUAL";
+
+export type LobbySide = "RADIANT" | "DIRE";
+
+export type MatchGameScheduleMode = "AT_TIME" | "AFTER_PREVIOUS";
+
+export type BotCommand = "CANCEL" | "FORCE_START" | "REINVITE" | "FETCH_RESULT";
+
+export type BotAccountState =
+  "OFFLINE" | "CONNECTING" | "IDLE" | "BUSY" | "GC_UNAVAILABLE";
+
+export type MatchGameLogLevel = "INFO" | "WARN" | "ERROR";
+
+/** Padrões da sala do campeonato (`tournaments.bot_lobby_config`, §3.2). */
+export interface BotLobbyConfig {
+  /** Enum `ServerRegion` do Dota; padrão Brasil (valor confirmado na Fase 0). */
+  serverRegion?: number;
+  /** Padrão `UNLISTED` (sala com senha, fora da lista pública). */
+  visibility?: "PUBLIC" | "FRIENDS" | "UNLISTED";
+  /** Padrão `true`. */
+  allowSpectating?: boolean;
+  /** Padrão `UNLIMITED`. */
+  pauseSetting?: "UNLIMITED" | "LIMITED" | "DISABLED";
+  /** Padrão 120 (2 min). */
+  dotaTvDelay?: 10 | 120 | 300;
+  /** Padrão `true` (senha aleatória por jogo). */
+  usePassword?: boolean;
+  /** Padrão 10: criar a sala X min antes do horário; 0..60. */
+  leadMinutes?: number;
+  /** Padrão 10: prazo para W.O. automático (§8.1); 5..60. */
+  noShowWalkoverMinutes?: number;
+  /** Padrão 5: aviso no chat X min antes do prazo; 0 = sem aviso. */
+  noShowWarningMinutes?: number;
+}
+
+export const BOT_LOBBY_CONFIG_DEFAULTS: Required<
+  Omit<BotLobbyConfig, "serverRegion">
+> = {
+  visibility: "UNLISTED",
+  allowSpectating: true,
+  pauseSetting: "UNLIMITED",
+  dotaTvDelay: 120,
+  usePassword: true,
+  leadMinutes: 10,
+  noShowWalkoverMinutes: 10,
+  noShowWarningMinutes: 5,
+};
+
+/** Jogador congelado no claim do bot (`match_games.roster_snapshot`, §5.4). */
+export interface RosterSnapshotPlayer {
+  playerId: string;
+  teamId: string;
+  nickname: string;
+  isCaptain: boolean;
+  steamId64: string;
+  steamAccountId32: number;
+}
+
+export interface RosterSnapshot {
+  teamA: RosterSnapshotPlayer[];
+  teamB: RosterSnapshotPlayer[];
+  /** ISO-8601 (UTC). */
+  takenAt: string;
+}
+
+export type LobbyMemberState =
+  | "NOT_INVITED"
+  | "INVITED"
+  | "IN_LOBBY_UNASSIGNED"
+  | "WRONG_SIDE"
+  | "OK"
+  | "LEFT";
+
+export interface LobbyMemberStatus {
+  playerId: string;
+  teamId: string;
+  state: LobbyMemberState;
+  slot: number | null;
+}

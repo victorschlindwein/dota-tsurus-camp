@@ -21,6 +21,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
+import { useBotAccountsStatus } from "@/features/match/hooks/use-bot-accounts-status";
+import { BotStatusIndicator } from "./bot-status-indicator";
+import { MatchSeriesAdminPanelClient } from "./match-series-admin-panel-client";
 import type { MatchStage, TeamDTO, TournamentStatus } from "@/types/domain";
 import type { MatchDTO } from "@/types/realtime";
 
@@ -129,13 +132,20 @@ export function MatchResultFormClient({
   tournamentStatus,
   teams,
   matches,
+  leadMinutes = 10,
+  clockOffsetMs = 0,
 }: {
   tournamentId: string;
   tournamentStatus: TournamentStatus;
   teams: TeamDTO[];
   matches: MatchDTO[];
+  /** Spec 09 — antecedência da sala (`BotLobbyConfig.leadMinutes`). */
+  leadMinutes?: number;
+  /** Offset do relógio do servidor (SSE) para os cronômetros do W.O. */
+  clockOffsetMs?: number;
 }) {
   const [isPending, startTransition] = useTransition();
+  const botStatus = useBotAccountsStatus();
   const [edits, setEdits] = useState<Record<string, MatchDraftInput>>({});
   const [feedback, setFeedback] = useState<{
     type: "ok" | "error";
@@ -438,6 +448,13 @@ export function MatchResultFormClient({
         </div>
       ) : null}
 
+      <BotStatusIndicator
+        accounts={botStatus.accounts}
+        error={botStatus.error}
+        matches={matches}
+        onRefresh={botStatus.refresh}
+      />
+
       <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 px-4 py-2.5 text-xs text-sky-200">
         <strong>Execução Fora de Ordem (God Mode):</strong> Qualquer partida com
         ambos os times definidos (<code>READY</code>, <code>LIVE</code> ou{" "}
@@ -699,6 +716,20 @@ export function MatchResultFormClient({
                           {teamB!.tag}
                         </Button>
                       </div>
+                    ) : null}
+
+                    {/* Spec 09: agenda por jogo, sala automática e status ao vivo */}
+                    {teamA && teamB ? (
+                      <MatchSeriesAdminPanelClient
+                        tournamentId={tournamentId}
+                        match={match}
+                        teamA={teamA}
+                        teamB={teamB}
+                        leadMinutes={leadMinutes}
+                        botOnline={botStatus.anyOnline}
+                        clockOffsetMs={clockOffsetMs}
+                        locked={groupLockedByPlayoffs}
+                      />
                     ) : null}
                   </div>
                 );

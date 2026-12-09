@@ -31,8 +31,148 @@ import { TournamentStatusBadge } from "@/features/tournament/components/tourname
 import { DRAFT_SESSION_STATE_LABEL } from "@/features/draft/components/draft-session-state-label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  getBotAccountsStatus,
+  getTournamentBotLobbyConfig,
+} from "@/features/match/match-queries";
+import { CaptainLobbyAccessClient } from "@/features/match/components/captain-lobby-access-client";
+import { MatchSeriesSchedule } from "@/features/match/components/match-series-schedule";
+import {
+  ACTIVE_GAME_STATUSES,
+  LOBBY_SIDE_LABEL,
+  lobbySideForTeam,
+} from "@/features/match/components/match-game-display";
+import { getTournamentMatchesPublic } from "@/server/realtime/snapshot-builder";
 import type { MatchStage, MatchStatus } from "@/types/domain";
 import type { MatchDTO } from "@/types/realtime";
+
+interface PortalBotContext {
+  /** Partidas completas (com agenda e jogos) por id. */
+  matchesById: Map<string, MatchDTO>;
+  leadMinutes: number;
+  walkoverMinutes: number;
+}
+
+/**
+ * Agenda e jogos das séries dos próximos confrontos (Spec 09 §10.2). Os dados
+ * do portal não trazem `games`; buscamos a lista pública do campeonato só
+ * quando há confronto pendente. Falhas não derrubam o portal.
+ */
+async function loadPortalBotContext(tournamentIds: string[]): Promise<{
+  byTournament: Map<string, PortalBotContext>;
+  botPersonaName: string | null;
+}> {
+  const byTournament = new Map<string, PortalBotContext>();
+  if (tournamentIds.length === 0) {
+    return { byTournament, botPersonaName: null };
+  }
+  const [entries, accounts] = await Promise.all([
+    Promise.all(
+      tournamentIds.map(async (id) => {
+        try {
+          const [matches, config] = await Promise.all([
+            getTournamentMatchesPublic(id),
+            getTournamentBotLobbyConfig(id),
+          ]);
+          return [
+            id,
+            {
+              matchesById: new Map(matches.map((m) => [m.id, m])),
+              leadMinutes: config.leadMinutes,
+              walkoverMinutes: config.noShowWalkoverMinutes,
+            },
+          ] as const;
+        } catch {
+          return null;
+        }
+      }),
+    ),
+    getBotAccountsStatus().catch(() => []),
+  ]);
+  for (const entry of entries) {
+    if (entry) byTournament.set(entry[0], entry[1]);
+  }
+  const persona =
+    accounts.find((a) => a.online)?.personaName ??
+    accounts[0]?.personaName ??
+    null;
+  return { byTournament, botPersonaName: persona };
+}
+
+function PortalMatchGameInfo({
+  match,
+  myTeamId,
+  teamLookup,
+  context,
+  botPersonaName,
+  isCaptain,
+  steamPending,
+}: {
+  match: MatchDTO;
+  myTeamId: string | null;
+  teamLookup: Record<string, { name: string; tag: string }>;
+  context: PortalBotContext;
+  botPersonaName: string | null;
+  isCaptain: boolean;
+  steamPending: boolean;
+}) {
+  const tagA = match.teamAId ? teamLookup[match.teamAId]?.tag : undefined;
+  const tagB = match.teamBId ? teamLookup[match.teamBId]?.tag : undefined;
+  const games = match.games ?? [];
+  const nextGameRow =
+    games.find((g) => g.gameNumber === match.nextGame?.gameNumber) ??
+    games[0] ??
+    null;
+  const side = lobbySideForTeam(nextGameRow, match.teamAId === myTeamId);
+  const captainGames = games
+    .filter(
+      (g) => g.status === "SCHEDULED" || ACTIVE_GAME_STATUSES.has(g.status),
+    )
+    .map((g) => ({ gameId: g.id, label: `Jogo ${g.gameNumber}` }));
+
+  return (
+    <div className="space-y-2">
+      <MatchSeriesSchedule match={match} tagA={tagA} tagB={tagB} />
+      {match.botEnabled ? (
+        <div className="space-y-1.5 rounded-md border border-sky-500/30 bg-sky-950/20 px-2.5 py-2 text-[11px] leading-relaxed text-sky-100">
+          <p>
+            Você receberá um convite do bot
+            {botPersonaName ? (
+              <>
+                {" "}
+                <strong className="text-white">{botPersonaName}</strong>
+              </>
+            ) : null}{" "}
+            no Dota 2 cerca de {context.leadMinutes} min antes de cada jogo.
+            Fique no lado{" "}
+            <strong className="text-white">{LOBBY_SIDE_LABEL[side]}</strong> do
+            seu time.
+          </p>
+          <p className="font-semibold text-amber-200">
+            Tolerância de {context.walkoverMinutes} min: time incompleto leva
+            W.O. do jogo.
+          </p>
+          {steamPending ? (
+            <p
+              role="alert"
+              className="flex items-start gap-1.5 rounded border border-amber-500/50 bg-amber-950/40 px-2 py-1.5 text-amber-100"
+            >
+              <AlertTriangle
+                className="mt-px h-3.5 w-3.5 shrink-0 text-amber-400"
+                aria-hidden="true"
+              />
+              Peça ao admin para cadastrar sua Steam; sem isso o bot não cria a
+              sala.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {match.botEnabled && isCaptain && captainGames.length > 0 ? (
+        <CaptainLobbyAccessClient games={captainGames} />
+      ) : null}
+    </div>
+  );
+}
 
 const STAGE_LABELS: Record<MatchStage, string> = {
   GROUP_STAGE: "Fase de Grupos",
@@ -127,6 +267,12 @@ export async function MemberPortalView() {
   }
 
   const { user, tournaments } = data;
+  const { byTournament: botContexts, botPersonaName } =
+    await loadPortalBotContext(
+      tournaments
+        .filter((entry) => entry.upcomingMatches.length > 0)
+        .map((entry) => entry.tournament.id),
+    );
 
   return (
     <div className="space-y-6">
@@ -607,14 +753,36 @@ export async function MemberPortalView() {
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {upcomingMatches.map((match) => (
-                          <MatchCompactCard
-                            key={match.id}
-                            match={match}
-                            myTeamId={activeTeam?.id ?? null}
-                            teamLookup={teamLookup}
-                          />
-                        ))}
+                        {upcomingMatches.map((match) => {
+                          const context = botContexts.get(tournament.id);
+                          const fullMatch =
+                            context?.matchesById.get(match.id) ?? match;
+                          return (
+                            <div key={match.id} className="space-y-2">
+                              <MatchCompactCard
+                                match={fullMatch}
+                                myTeamId={activeTeam?.id ?? null}
+                                teamLookup={teamLookup}
+                              />
+                              {context ? (
+                                <PortalMatchGameInfo
+                                  match={fullMatch}
+                                  myTeamId={activeTeam?.id ?? null}
+                                  teamLookup={teamLookup}
+                                  context={context}
+                                  botPersonaName={botPersonaName}
+                                  isCaptain={
+                                    captainTeam !== null &&
+                                    captainTeam.id === activeTeam?.id
+                                  }
+                                  steamPending={
+                                    myPlayer !== null && !myPlayer.botLobbyReady
+                                  }
+                                />
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

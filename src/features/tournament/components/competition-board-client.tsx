@@ -11,6 +11,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useTournamentStream } from "@/features/draft/hooks/use-tournament-stream";
+import { MatchSeriesSchedule } from "@/features/match/components/match-series-schedule";
 import { MatchPredictionWidget } from "@/features/predictions/components/match-prediction-widget";
 import { PredictionLeaderboard } from "@/features/predictions/components/prediction-leaderboard";
 import type {
@@ -175,6 +176,8 @@ function MatchCard({
           Kills: {match.killsTeamA} – {match.killsTeamB}
         </p>
       ) : null}
+
+      <MatchSeriesSchedule match={match} tagA={teamA?.tag} tagB={teamB?.tag} />
 
       <MatchPredictionWidget
         slug={slug}
