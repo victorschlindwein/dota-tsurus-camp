@@ -1,6 +1,6 @@
 "use client";
 
-import { unstable_catchError, type ErrorInfo } from "next/error";
+import { catchError, type ErrorInfo } from "next/error";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "./button";
 
@@ -25,16 +25,12 @@ function FeatureErrorFallback(
               {props.title ?? "Erro ao carregar seção"}
             </h3>
             <p className="text-xs text-rose-200/80">
-              {errorInfo.error.message ||
+              {(errorInfo.error instanceof Error && errorInfo.error.message) ||
                 "Falha inesperada ao renderizar este módulo."}
             </p>
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => errorInfo.unstable_retry()}
-        >
+        <Button variant="outline" size="sm" onClick={() => errorInfo.retry()}>
           <RotateCcw className="h-3.5 w-3.5" />
           Tentar novamente
         </Button>
@@ -43,4 +39,4 @@ function FeatureErrorFallback(
   );
 }
 
-export const FeatureErrorBoundary = unstable_catchError(FeatureErrorFallback);
+export const FeatureErrorBoundary = catchError(FeatureErrorFallback);
